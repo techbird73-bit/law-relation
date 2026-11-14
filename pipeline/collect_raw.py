@@ -10,7 +10,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import lawapi
-from storage import LocalStorage
+from storage import make_storage
 
 SOURCES = {"law": "법령", "admrul": "행정규칙", "ordin": "자치법규"}
 STATE_DIR = lawapi.PROJECT_ROOT / "data" / "state"
@@ -73,37 +73,55 @@ def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_e
     return unique
 
 
+def manifest_key(source: str) -> str:
+    return f"manifest/{source}.json.gz"
+
+
+def load_manifest(storage, source) -> set[str]:
+    """이미 받은 본문 파일 목록. 원격 저장소에 19만 번 존재 여부를 묻지 않으려고 따로 둔다."""
+    key = manifest_key(source)
+    if not storage.exists(key):
+        return set()
+    return set(json.loads(gzip.decompress(storage.get(key))))
+
+
+def save_manifest(storage, source, keys: set[str]) -> None:
+    storage.put(manifest_key(source), gzip.compress(json.dumps(sorted(keys)).encode("utf-8")))
+
+
 def fetch_one(source, item, storage, fetch_body) -> str:
-    """본문 하나를 받아 저장한다. 반환값은 '저장' 또는 '건너뜀'."""
+    """본문 하나를 받아 저장하고 저장 경로를 돌려준다."""
     key = body_key(source, item)
-    if storage.exists(key):
-        return "건너뜀"
     text = fetch_body(lawapi.body_params(source, item))
     lawapi.parse_checked(text)  # 깨진 XML이나 오류 응답은 저장하지 않는다
     storage.put(key, gzip.compress(redact(text).encode("utf-8")))
-    return "저장"
+    return key
 
 
 def collect_bodies(source, items, storage, fetch_body, workers=1, deadline=None, limit=0,
-                   failed_log: Path | None = None) -> dict:
+                   failed_log: Path | None = None, manifest_every=500) -> dict:
+    """목록 파일에 없는 본문만 받는다. 목록 파일은 manifest_every건마다, 그리고 끝날 때 저장한다.
+
+    갑자기 끊기면 마지막 저장 이후 받은 것(최대 manifest_every건)은 다음 실행에서 다시 받는다.
+    """
     stats = {"저장": 0, "건너뜀": 0, "실패": 0, "중단": False}
+    done_keys = load_manifest(storage, source)
 
     def run(item):
         try:
             return item, fetch_one(source, item, storage, fetch_body), None
         except Exception as e:  # 한 건이 실패해도 나머지는 계속 받는다
-            return item, "실패", str(e)
+            return item, None, str(e)
 
-    # 이미 받은 항목은 네트워크 없이 바로 건너뛴다.
     todo = []
     for item in items:
-        if storage.exists(body_key(source, item)):
+        if body_key(source, item) in done_keys:
             stats["건너뜀"] += 1
         else:
             todo.append(item)
 
     chunk = max(1, workers) * 4
-    pos, last_report = 0, 0
+    pos, last_report, last_saved = 0, 0, 0
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         while pos < len(todo):
             if (deadline and time.monotonic() > deadline) or (limit and stats["저장"] >= limit):
@@ -111,8 +129,12 @@ def collect_bodies(source, items, storage, fetch_body, workers=1, deadline=None,
                 break
             size = min(chunk, limit - stats["저장"]) if limit else chunk
             batch, pos = todo[pos:pos + size], pos + size
-            for item, result, error in pool.map(run, batch):
-                stats[result] += 1
+            for item, key, error in pool.map(run, batch):
+                if key:
+                    stats["저장"] += 1
+                    done_keys.add(key)
+                else:
+                    stats["실패"] += 1
                 if error and failed_log:
                     failed_log.parent.mkdir(parents=True, exist_ok=True)
                     with failed_log.open("a", encoding="utf-8") as f:
@@ -122,6 +144,11 @@ def collect_bodies(source, items, storage, fetch_body, workers=1, deadline=None,
             if done - last_report >= 500:
                 last_report = done
                 print(f"  [{SOURCES[source]}] 본문 저장 {stats['저장']:,} / 실패 {stats['실패']:,} / 남은 {len(todo) - pos:,}")
+            if stats["저장"] - last_saved >= manifest_every:
+                last_saved = stats["저장"]
+                save_manifest(storage, source, done_keys)
+    if stats["저장"] != last_saved:
+        save_manifest(storage, source, done_keys)
     return stats
 
 
@@ -132,10 +159,13 @@ def main():
     ap.add_argument("--workers", type=int, default=1, help="동시 요청 수. 법제처 차단 위험이 있어 작게 유지")
     ap.add_argument("--max-minutes", type=float, default=0, help="이 시간이 지나면 멈춤 (0은 제한 없음)")
     ap.add_argument("--limit", type=int, default=0, help="대상별 새로 저장할 최대 건수 (0은 제한 없음)")
+    ap.add_argument("--storage", choices=["auto", "local", "supabase"], default="auto",
+                    help="auto는 Supabase 설정이 있으면 Supabase, 없으면 로컬")
     args = ap.parse_args()
 
     oc = lawapi.load_oc()
-    storage = LocalStorage()
+    storage = make_storage(args.storage)
+    print(f"저장소: {storage.name}")
     today = date.today().strftime("%Y%m%d")
     deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
 

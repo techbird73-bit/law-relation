@@ -18,13 +18,19 @@ class LawApiUnavailable(RuntimeError):
     """빈 본문이나 HTML이 온 경우. 점검·과부하·활용신청 미비 중 하나다."""
 
 
-def load_oc() -> str:
-    oc = os.environ.get("LAW_OC", "").strip()
+def env(name: str) -> str:
+    """환경변수를 먼저 보고, 없으면 프로젝트 루트의 .env에서 읽는다."""
+    value = os.environ.get(name, "").strip()
     env_file = PROJECT_ROOT / ".env"
-    if not oc and env_file.exists():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            if line.startswith("LAW_OC="):
-                oc = line.split("=", 1)[1].strip()
+    if not value and env_file.exists():
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            if line.startswith(f"{name}="):
+                value = line.split("=", 1)[1].strip()
+    return value
+
+
+def load_oc() -> str:
+    oc = env("LAW_OC")
     if not oc:
         raise SystemExit("LAW_OC가 없습니다. .env.example을 .env로 복사하고 인증키를 넣어 주세요.")
     return oc

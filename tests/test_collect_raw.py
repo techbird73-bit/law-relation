@@ -92,6 +92,20 @@ class CollectRawTest(unittest.TestCase):
         self.assertFalse(self.storage.exists("law/000001/1001.xml.gz"))
         self.assertIn("검증에 실패", log.read_text(encoding="utf-8"))
 
+    def test_manifest_saved_periodically_and_used_for_skip(self):
+        api = FakeApi(total=5)
+        items = [collect_raw.strip_item(i) for i in api.items]
+        collect_raw.collect_bodies("law", items, self.storage, api.fetch_body, manifest_every=2)
+        keys = collect_raw.load_manifest(self.storage, "law")
+        self.assertEqual(len(keys), 5)
+        self.assertIn("law/000004/1004.xml.gz", keys)
+        # 파일은 있어도 목록 파일에 없으면 다시 받는다(존재 여부를 원격에 묻지 않기 위해).
+        self.storage.put(collect_raw.manifest_key("law"), gzip.compress(json.dumps(sorted(keys - {"law/000004/1004.xml.gz"})).encode()))
+        api.body_calls.clear()
+        stats = collect_raw.collect_bodies("law", items, self.storage, api.fetch_body)
+        self.assertEqual(api.body_calls, ["1004"])
+        self.assertEqual(stats["건너뜀"], 4)
+
     def test_limit_stops_exactly(self):
         api = FakeApi(total=10)
         items = [collect_raw.strip_item(i) for i in api.items]
