@@ -28,6 +28,14 @@ class ParseSearchTest(unittest.TestCase):
         self.assertEqual(lawapi.body_params("ordin", items[0])["MST"], "1589887")
 
 
+    def test_auth_error_is_not_zero_results(self):
+        xml = """<Response><result>사용자 정보 검증에 실패하였습니다.</result>
+        <msg>IP주소 및 도메인주소를 등록해 주세요.</msg></Response>"""
+        with self.assertRaises(lawapi.LawApiUnavailable) as ctx:
+            lawapi.parse_search(xml, "law")
+        self.assertIn("검증에 실패", str(ctx.exception))
+
+
 class CountArticlesTest(unittest.TestCase):
     def test_law_counts_only_real_articles(self):
         xml = """<법령><조문>

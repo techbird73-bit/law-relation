@@ -53,6 +53,9 @@ def fetch(endpoint: str, params: dict, oc: str, retries: int = 3, delay: float =
 def parse_search(xml_text: str, target: str) -> tuple[int, list[dict]]:
     """목록 응답에서 전체 건수와 항목(자식 태그 이름→값 딕셔너리) 목록을 꺼낸다."""
     root = ET.fromstring(xml_text)
+    if root.tag == "Response" and root.findtext("result"):
+        # 인증 실패 같은 오류도 HTTP 200으로 온다. 0건으로 오해하지 않도록 멈춘다.
+        raise LawApiUnavailable(f"{root.findtext('result')} {root.findtext('msg') or ''}".strip())
     total = int((root.findtext("totalCnt") or "0").strip() or 0)
     items = []
     for el in root.iter(ITEM_TAG[target]):
