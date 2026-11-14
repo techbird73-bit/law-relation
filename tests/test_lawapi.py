@@ -57,6 +57,11 @@ class CountArticlesTest(unittest.TestCase):
         self.assertEqual(count, 4)
         self.assertEqual(method, "조문태그")
 
+    def test_article_form_flag(self):
+        xml = "<AdmRulService><행정규칙기본정보><조문형식여부>N</조문형식여부></행정규칙기본정보></AdmRulService>"
+        self.assertEqual(lawapi.article_form_flag(xml), "N")
+        self.assertEqual(lawapi.article_form_flag("<AdmRulService/>"), "")
+
     def test_text_articles_fallback_to_full_text(self):
         xml = "<OrdinService><조><본문>제1조(목적) 가.\n제2조(정의) 나.</본문></조></OrdinService>"
         count, _, method = lawapi.count_text_articles(xml)

@@ -39,10 +39,11 @@ def measure_bodies(target: str, items: list[dict], oc: str) -> list[dict]:
                 method = "조문단위"
             else:
                 count, chars, method = lawapi.count_text_articles(xml_text)
+            form = lawapi.article_form_flag(xml_text) if target == "admrul" else None
         except Exception as e:  # 표본 하나가 실패해도 나머지로 추정한다
             rows.append({"params": params, "error": str(e)})
             continue
-        rows.append({"params": params, "articles": count, "chars": chars, "method": method})
+        rows.append({"params": params, "articles": count, "chars": chars, "method": method, "form": form})
     return rows
 
 
@@ -63,6 +64,9 @@ def summarize(total: int, rows: list[dict]) -> dict:
         "건당평균글자수": round(statistics.mean(chars)),
         "추정전체글자수": round(total * statistics.mean(chars)),
         "세는방식": dict(Counter(r["method"] for r in ok)),
+        # 행정규칙만: 제N조가 하나도 없는 문서 비율 (번호 항목 형식 고시·공고 등)
+        "제N조없는문서비율": round(sum(1 for a in arts if a == 0) / len(arts), 3),
+        "조문형식여부": dict(Counter(str(r.get("form")) for r in ok)),
     }
 
 
@@ -114,6 +118,7 @@ def main():
             lo, hi = s["추정전체조문수_95%범위"]
             print(f"    건당 평균 조문 {s['건당평균조문수']}개 → 추정 조문 {s['추정전체조문수']:,}개 (범위 {lo:,}~{hi:,})")
             print(f"    추정 글자 수 {s['추정전체글자수']:,}자, 세는 방식 {s['세는방식']}, 실패 {s['표본실패']}건")
+            print(f"    제N조 없는 문서 비율 {s['제N조없는문서비율']:.1%}, 조문형식여부 {s['조문형식여부']}")
         else:
             print("    본문 표본 측정 실패 (활용신청 범위나 점검 여부 확인 필요)")
     print(f"- 전체 추정 조문 수: {grand:,}개")

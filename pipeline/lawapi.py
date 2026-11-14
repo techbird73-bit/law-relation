@@ -99,6 +99,11 @@ def count_law_articles(xml_text: str) -> tuple[int, int]:
     return count, chars
 
 
+def article_form_flag(xml_text: str) -> str:
+    """행정규칙 응답의 조문형식여부(Y/N). 없으면 빈 문자열."""
+    return (ET.fromstring(xml_text).findtext(".//조문형식여부") or "").strip()
+
+
 def count_text_articles(xml_text: str) -> tuple[int, int, str]:
     """행정규칙·자치법규 본문: 조문 텍스트 태그를 모아 줄 머리의 '제N조'를 센다.
 
