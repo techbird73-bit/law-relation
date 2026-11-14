@@ -1,0 +1,112 @@
+# 원본 수집기(목록 스냅숏, 본문 저장, 이어받기, 인증키 가리기)를 네트워크 없이 검증하는 테스트
+import gzip
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
+import collect_raw  # noqa: E402
+import lawapi  # noqa: E402
+from storage import LocalStorage  # noqa: E402
+
+
+def law_item(n):
+    return {"법령ID": f"{n:06d}", "법령일련번호": str(1000 + n), "법령명한글": f"법{n}",
+            "법령상세링크": f"/DRF/lawService.do?OC=secretkey&target=law&MST={1000 + n}"}
+
+
+class FakeApi:
+    """250건짜리 법령 목록과 본문을 흉내 낸다. fail_msts에 든 본문은 오류 응답을 준다."""
+
+    def __init__(self, total=250, fail_msts=()):
+        self.items = [law_item(n) for n in range(total)]
+        self.fail_msts = set(fail_msts)
+        self.page_calls, self.body_calls = [], []
+
+    def fetch_page(self, source, page):
+        self.page_calls.append(page)
+        return len(self.items), self.items[(page - 1) * 100: page * 100]
+
+    def fetch_body(self, params):
+        self.body_calls.append(params["MST"])
+        if params["MST"] in self.fail_msts:
+            return "<Response><result>사용자 정보 검증에 실패하였습니다.</result></Response>"
+        return f'<법령><기본정보><링크>/DRF/x.do?OC=secretkey&amp;MST={params["MST"]}</링크></기본정보></법령>'
+
+
+class CollectRawTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.storage = LocalStorage(root / "raw")
+        self.state = root / "state"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_list_snapshot_strips_links_and_is_reused(self):
+        api = FakeApi()
+        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114", self.state)
+        self.assertEqual(len(items), 250)
+        self.assertEqual(api.page_calls, [1, 2, 3])
+        self.assertNotIn("법령상세링크", items[0])
+        raw = gzip.decompress(self.storage.get("list/law/20261114.json.gz")).decode("utf-8")
+        self.assertNotIn("secretkey", raw)
+        # 같은 날 다시 실행하면 API를 부르지 않고 스냅숏을 쓴다.
+        api2 = FakeApi()
+        again = collect_raw.collect_list("law", self.storage, api2.fetch_page, "20261114", self.state)
+        self.assertEqual(len(again), 250)
+        self.assertEqual(api2.page_calls, [])
+
+    def test_list_resumes_from_checkpoint(self):
+        self.state.mkdir(parents=True)
+        ckpt = {"next_page": 3, "total": 250, "items": [collect_raw.strip_item(law_item(n)) for n in range(200)]}
+        (self.state / "list_law_20261114.json").write_text(json.dumps(ckpt, ensure_ascii=False), encoding="utf-8")
+        api = FakeApi()
+        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114", self.state)
+        self.assertEqual(api.page_calls, [3])
+        self.assertEqual(len(items), 250)
+        self.assertFalse((self.state / "list_law_20261114.json").exists())
+
+    def test_bodies_saved_redacted_and_skipped_on_rerun(self):
+        api = FakeApi(total=5)
+        items = [collect_raw.strip_item(i) for i in api.items]
+        stats = collect_raw.collect_bodies("law", items, self.storage, api.fetch_body)
+        self.assertEqual((stats["저장"], stats["실패"]), (5, 0))
+        body = gzip.decompress(self.storage.get("law/000000/1000.xml.gz")).decode("utf-8")
+        self.assertIn("OC=***", body)
+        self.assertNotIn("secretkey", body)
+        api.body_calls.clear()
+        stats = collect_raw.collect_bodies("law", items, self.storage, api.fetch_body)
+        self.assertEqual((stats["저장"], stats["건너뜀"]), (0, 5))
+        self.assertEqual(api.body_calls, [])
+
+    def test_error_body_not_saved_and_logged(self):
+        api = FakeApi(total=3, fail_msts={"1001"})
+        items = [collect_raw.strip_item(i) for i in api.items]
+        log = self.state / "failed_law.jsonl"
+        stats = collect_raw.collect_bodies("law", items, self.storage, api.fetch_body, failed_log=log)
+        self.assertEqual((stats["저장"], stats["실패"]), (2, 1))
+        self.assertFalse(self.storage.exists("law/000001/1001.xml.gz"))
+        self.assertIn("검증에 실패", log.read_text(encoding="utf-8"))
+
+    def test_limit_stops_exactly(self):
+        api = FakeApi(total=10)
+        items = [collect_raw.strip_item(i) for i in api.items]
+        stats = collect_raw.collect_bodies("law", items, self.storage, api.fetch_body, limit=3)
+        self.assertEqual(stats["저장"], 3)
+        self.assertTrue(stats["중단"])
+
+    def test_body_key_per_source(self):
+        self.assertEqual(collect_raw.body_key("admrul", {"행정규칙ID": "93857", "행정규칙일련번호": "2100000264562"}),
+                         "admrul/93857/2100000264562.xml.gz")
+        self.assertEqual(collect_raw.body_key("ordin", {"자치법규ID": "2018824", "자치법규일련번호": "1013533"}),
+                         "ordin/2018824/1013533.xml.gz")
+        with self.assertRaises(ValueError):
+            collect_raw.body_key("law", {"법령ID": "1"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,164 @@
+# 법령·행정규칙·자치법규의 목록과 본문 원본을 받아 저장소에 보관하는 수집기 (끊겨도 이어서 실행)
+import argparse
+import gzip
+import json
+import math
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
+from pathlib import Path
+
+import lawapi
+from storage import LocalStorage
+
+SOURCES = {"law": "법령", "admrul": "행정규칙", "ordin": "자치법규"}
+STATE_DIR = lawapi.PROJECT_ROOT / "data" / "state"
+OC_PATTERN = re.compile(r"OC=[^&\"'<>\s]*")
+
+
+def redact(text: str) -> str:
+    """응답 속 링크에 들어 있는 인증키를 가린다. 원본을 공유 저장소에 둘 때 키가 새지 않게 한다."""
+    return OC_PATTERN.sub("OC=***", text)
+
+
+def strip_item(item: dict) -> dict:
+    """목록 항목에서 인증키가 들어 있는 상세링크 필드를 뺀다."""
+    return {k: v for k, v in item.items() if not k.endswith("상세링크")}
+
+
+def body_key(source: str, item: dict) -> str:
+    sid, mst = lawapi.version_keys(source, item)
+    if not mst:
+        raise ValueError(f"버전 일련번호가 없는 항목: {item}")
+    return f"{source}/{sid or '_'}/{mst}.xml.gz"
+
+
+def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_every=50) -> list[dict]:
+    """목록 전체를 받아 날짜별 스냅숏으로 저장한다. 오늘 스냅숏이 있으면 그것을 쓴다."""
+    snap_key = f"list/{source}/{today}.json.gz"
+    if storage.exists(snap_key):
+        return json.loads(gzip.decompress(storage.get(snap_key)))
+
+    state_dir = Path(state_dir)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    ckpt = state_dir / f"list_{source}_{today}.json"
+    state = json.loads(ckpt.read_text(encoding="utf-8")) if ckpt.exists() else {"next_page": 1, "total": None, "items": []}
+
+    page = state["next_page"]
+    while True:
+        total, items = fetch_page(source, page)
+        state["total"] = total
+        state["items"] += [strip_item(i) for i in items]
+        page += 1
+        state["next_page"] = page
+        if page % save_every == 0:
+            ckpt.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            print(f"  [{SOURCES[source]}] 목록 {page - 1}/{math.ceil(total / 100)}쪽")
+        if not items or page > math.ceil(total / 100):
+            break
+
+    # 수집 도중 목록이 바뀌면 같은 항목이 두 번 올 수 있어 버전 일련번호로 중복을 없앤다.
+    seen, unique = set(), []
+    for item in state["items"]:
+        mst = lawapi.version_keys(source, item)[1]
+        if mst not in seen:
+            seen.add(mst)
+            unique.append(item)
+    if len(unique) != state["total"]:
+        print(f"  [{SOURCES[source]}] 주의: 전체 {state['total']:,}건인데 {len(unique):,}건을 받았습니다 (수집 중 목록 변동 가능)")
+
+    storage.put(snap_key, gzip.compress(json.dumps(unique, ensure_ascii=False).encode("utf-8")))
+    ckpt.unlink(missing_ok=True)
+    return unique
+
+
+def fetch_one(source, item, storage, fetch_body) -> str:
+    """본문 하나를 받아 저장한다. 반환값은 '저장' 또는 '건너뜀'."""
+    key = body_key(source, item)
+    if storage.exists(key):
+        return "건너뜀"
+    text = fetch_body(lawapi.body_params(source, item))
+    lawapi.parse_checked(text)  # 깨진 XML이나 오류 응답은 저장하지 않는다
+    storage.put(key, gzip.compress(redact(text).encode("utf-8")))
+    return "저장"
+
+
+def collect_bodies(source, items, storage, fetch_body, workers=1, deadline=None, limit=0,
+                   failed_log: Path | None = None) -> dict:
+    stats = {"저장": 0, "건너뜀": 0, "실패": 0, "중단": False}
+
+    def run(item):
+        try:
+            return item, fetch_one(source, item, storage, fetch_body), None
+        except Exception as e:  # 한 건이 실패해도 나머지는 계속 받는다
+            return item, "실패", str(e)
+
+    # 이미 받은 항목은 네트워크 없이 바로 건너뛴다.
+    todo = []
+    for item in items:
+        if storage.exists(body_key(source, item)):
+            stats["건너뜀"] += 1
+        else:
+            todo.append(item)
+
+    chunk = max(1, workers) * 4
+    pos, last_report = 0, 0
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        while pos < len(todo):
+            if (deadline and time.monotonic() > deadline) or (limit and stats["저장"] >= limit):
+                stats["중단"] = True
+                break
+            size = min(chunk, limit - stats["저장"]) if limit else chunk
+            batch, pos = todo[pos:pos + size], pos + size
+            for item, result, error in pool.map(run, batch):
+                stats[result] += 1
+                if error and failed_log:
+                    failed_log.parent.mkdir(parents=True, exist_ok=True)
+                    with failed_log.open("a", encoding="utf-8") as f:
+                        f.write(json.dumps({"시각": datetime.now().isoformat(timespec="seconds"),
+                                            "항목": item, "오류": error}, ensure_ascii=False) + "\n")
+            done = stats["저장"] + stats["실패"]
+            if done - last_report >= 500:
+                last_report = done
+                print(f"  [{SOURCES[source]}] 본문 저장 {stats['저장']:,} / 실패 {stats['실패']:,} / 남은 {len(todo) - pos:,}")
+    return stats
+
+
+def main():
+    ap = argparse.ArgumentParser(description="법제처 원본 수집기")
+    ap.add_argument("--sources", default="law,admrul,ordin", help="쉼표로 구분: law, admrul, ordin")
+    ap.add_argument("--phase", choices=["all", "list", "bodies"], default="all")
+    ap.add_argument("--workers", type=int, default=1, help="동시 요청 수. 법제처 차단 위험이 있어 작게 유지")
+    ap.add_argument("--max-minutes", type=float, default=0, help="이 시간이 지나면 멈춤 (0은 제한 없음)")
+    ap.add_argument("--limit", type=int, default=0, help="대상별 새로 저장할 최대 건수 (0은 제한 없음)")
+    args = ap.parse_args()
+
+    oc = lawapi.load_oc()
+    storage = LocalStorage()
+    today = date.today().strftime("%Y%m%d")
+    deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
+
+    def fetch_page(source, page):
+        return lawapi.search_page(source, page, oc)
+
+    def fetch_body(params):
+        return lawapi.fetch("lawService.do", params, oc)
+
+    for source in args.sources.split(","):
+        label = SOURCES[source]
+        print(f"[{label}] 목록 수집")
+        items = collect_list(source, storage, fetch_page, today)
+        print(f"[{label}] 목록 {len(items):,}건")
+        if args.phase == "list":
+            continue
+        stats = collect_bodies(source, items, storage, fetch_body, args.workers, deadline, args.limit,
+                               STATE_DIR / f"failed_{source}.jsonl")
+        print(f"[{label}] 본문: 저장 {stats['저장']:,}, 건너뜀 {stats['건너뜀']:,}, 실패 {stats['실패']:,}"
+              + (" (시간·건수 제한으로 중단, 다시 실행하면 이어서 받음)" if stats["중단"] else ""))
+        if deadline and time.monotonic() > deadline:
+            break
+
+
+if __name__ == "__main__":
+    main()

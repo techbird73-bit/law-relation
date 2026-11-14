@@ -50,12 +50,20 @@ def fetch(endpoint: str, params: dict, oc: str, retries: int = 3, delay: float =
     raise last if isinstance(last, LawApiUnavailable) else LawApiUnavailable(str(last))
 
 
-def parse_search(xml_text: str, target: str) -> tuple[int, list[dict]]:
-    """목록 응답에서 전체 건수와 항목(자식 태그 이름→값 딕셔너리) 목록을 꺼낸다."""
+def parse_checked(xml_text: str) -> ET.Element:
+    """XML을 해석하고, 인증 실패 같은 오류 응답이면 예외를 올린다.
+
+    이런 오류도 HTTP 200으로 오기 때문에 0건이나 정상 본문으로 오해하지 않게 막는다.
+    """
     root = ET.fromstring(xml_text)
     if root.tag == "Response" and root.findtext("result"):
-        # 인증 실패 같은 오류도 HTTP 200으로 온다. 0건으로 오해하지 않도록 멈춘다.
         raise LawApiUnavailable(f"{root.findtext('result')} {root.findtext('msg') or ''}".strip())
+    return root
+
+
+def parse_search(xml_text: str, target: str) -> tuple[int, list[dict]]:
+    """목록 응답에서 전체 건수와 항목(자식 태그 이름→값 딕셔너리) 목록을 꺼낸다."""
+    root = parse_checked(xml_text)
     total = int((root.findtext("totalCnt") or "0").strip() or 0)
     items = []
     for el in root.iter(ITEM_TAG[target]):
@@ -74,6 +82,15 @@ def pick(item: dict, *keys: str) -> str:
         if item.get(k):
             return item[k]
     return ""
+
+
+def version_keys(target: str, item: dict) -> tuple[str, str]:
+    """(버전이 바뀌어도 유지되는 ID, 버전 일련번호)"""
+    if target == "law":
+        return pick(item, "법령ID"), pick(item, "법령일련번호", "MST")
+    if target == "admrul":
+        return pick(item, "행정규칙ID"), pick(item, "행정규칙일련번호")
+    return pick(item, "자치법규ID"), pick(item, "자치법규일련번호", "MST")
 
 
 def body_params(target: str, item: dict) -> dict:
