@@ -4,6 +4,7 @@ import gzip
 import json
 import math
 import re
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
@@ -161,7 +162,14 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="대상별 새로 저장할 최대 건수 (0은 제한 없음)")
     ap.add_argument("--storage", choices=["auto", "local", "supabase"], default="auto",
                     help="auto는 Supabase 설정이 있으면 Supabase, 없으면 로컬")
+    ap.add_argument("--keep-awake", action="store_true",
+                    help="Windows에서 이 프로그램이 도는 동안만 절전 진입을 막음 (끝나면 자동 해제)")
     args = ap.parse_args()
+
+    if args.keep_awake and sys.platform == "win32":
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
 
     oc = lawapi.load_oc()
     storage = make_storage(args.storage)
