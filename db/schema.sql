@@ -1,0 +1,147 @@
+-- 연관법조문 서비스의 Supabase(Postgres) 테이블 초안. 규모 측정 후 임베딩 차원 등을 확정한다.
+
+create extension if not exists vector;
+
+-- 법령·행정규칙·자치법규의 버전 단위 정보. 개정되면 mst가 바뀐 새 행이 생긴다.
+create table laws (
+  id             bigserial primary key,
+  source         text not null check (source in ('law', 'admrul', 'ordin')),
+  source_id      text not null,              -- 버전이 바뀌어도 유지되는 ID (법령ID, 행정규칙ID, 자치법규ID)
+  mst            text not null,              -- 버전 일련번호
+  name           text not null,
+  short_name     text,
+  kind           text,                       -- 법률, 대통령령, 총리령, 부령, 훈령, 예규, 고시, 조례, 규칙 등
+  authority      text,                       -- 소관부처 또는 지자체
+  system_group   text,                       -- 법률·시행령·시행규칙을 묶는 체계번호
+  promulgated_at date,
+  effective_at   date,
+  status         text not null default '현행' check (status in ('현행', '시행예정', '폐지', '연혁')),
+  raw_path       text,                       -- Storage에 보관한 원본 응답 경로
+  fetched_at     timestamptz not null default now(),
+  unique (source, mst)
+);
+create index on laws (source, source_id);
+
+-- 조문. 내용 지문값(content_hash)이 같으면 이후 단계 결과를 다시 쓴다.
+create table articles (
+  id            bigserial primary key,
+  law_id        bigint not null references laws(id) on delete cascade,
+  article_key   text not null,               -- 예: '000200'(제2조), '000202'(제2조의2), 'add:20240101:000100'(부칙)
+  jo_no         int,
+  jo_branch     int not null default 0,
+  title         text,
+  content       text not null,
+  structure     jsonb,                       -- 항·호·목 구조
+  is_addendum   boolean not null default false,
+  content_hash  text not null,
+  cluster_id    bigint,                      -- 거의 같은 조례 조문 묶음의 대표 조문 id
+  unique (law_id, article_key)
+);
+create index on articles (content_hash);
+create index on articles (cluster_id);
+
+-- 임베딩. (조문 지문값, 모델)이 같으면 다시 계산하지 않는다. 차원은 모델 확정 후 조정한다.
+create table embeddings (
+  content_hash  text not null,
+  model         text not null,
+  embedding     halfvec(1024) not null,
+  created_at    timestamptz not null default now(),
+  primary key (content_hash, model)
+);
+create index on embeddings using hnsw (embedding halfvec_cosine_ops);
+
+-- LLM 판정 결과 재사용 저장소. 열쇠는 (원 지문값, 후보 지문값, 프롬프트 버전, 모델)의 해시다.
+create table llm_judgments (
+  judge_key       text primary key,
+  src_hash        text not null,
+  dst_hash        text not null,
+  prompt_version  text not null,
+  model           text not null,
+  result          jsonb not null,            -- 필요도(상·중·하), 근거, 관계 유형 등
+  input_tokens    int,
+  output_tokens   int,
+  created_at      timestamptz not null default now()
+);
+
+-- 연관관계. 피인용은 별도 행 없이 dst 기준으로 조회한다.
+create table relations (
+  id              bigserial primary key,
+  src_article_id  bigint not null references articles(id) on delete cascade,
+  dst_article_id  bigint references articles(id) on delete cascade,  -- 대상을 아직 찾지 못하면 비워 둔다
+  dst_text        text,                      -- 원문에 적힌 인용 표기 (예: 「지방자치법」 제5조제2항)
+  type            text not null check (type in ('인용', '위임', '유사제도', '유사개념', '동반개정이력')),
+  src_part        text,                      -- 예: '제2항제3호'
+  dst_part        text,
+  method          text not null check (method in ('규칙', 'API', '임베딩', 'LLM')),
+  score           real,
+  necessity       text check (necessity in ('상', '중', '하')),
+  rationale       text,
+  evidence        text,                      -- 근거 문장. 원문에 실제로 있는지 검증한 것만 저장
+  judge_key       text references llm_judgments(judge_key),
+  status          text not null default '자동' check (status in ('자동', '검토필요', '확정', '기각')),
+  created_at      timestamptz not null default now()
+);
+create index on relations (src_article_id);
+create index on relations (dst_article_id);
+create index on relations (type);
+
+-- 정의 용어 사전 (유사개념용)
+create table terms (
+  id          bigserial primary key,
+  term        text not null,
+  normalized  text not null,
+  article_id  bigint not null references articles(id) on delete cascade,
+  definition  text
+);
+create index on terms (normalized);
+
+-- 개정 감지 기록. 처리되면 연관조문이 검토 큐에 오른다.
+create table change_events (
+  id                    bigserial primary key,
+  source                text not null,
+  source_id             text not null,
+  old_mst               text,
+  new_mst               text not null,
+  changed_article_keys  text[],
+  detected_at           timestamptz not null default now(),
+  processed             boolean not null default false
+);
+
+-- 동반개정 검토 큐
+create table review_queue (
+  id               bigserial primary key,
+  change_event_id  bigint references change_events(id),
+  relation_id      bigint not null references relations(id) on delete cascade,
+  status           text not null default '대기' check (status in ('대기', '확정', '기각', '보류')),
+  assignee         uuid references auth.users(id),
+  note             text,
+  updated_at       timestamptz not null default now()
+);
+
+-- 중간 저장 지점. 작업이 끊기면 cursor부터 이어서 실행한다.
+create table job_checkpoints (
+  job         text primary key,
+  cursor      jsonb,
+  status      text not null default '대기',
+  error       text,
+  updated_at  timestamptz not null default now()
+);
+
+-- 로그인한 사용자만 읽고, 검토 큐는 로그인한 사용자가 수정한다. 쓰기 작업자는 서비스 키로 RLS를 우회한다.
+alter table laws enable row level security;
+alter table articles enable row level security;
+alter table relations enable row level security;
+alter table terms enable row level security;
+alter table change_events enable row level security;
+alter table review_queue enable row level security;
+-- 아래 셋은 작업자 전용이라 정책을 두지 않는다(RLS만 켜서 외부 접근 차단).
+alter table embeddings enable row level security;
+alter table llm_judgments enable row level security;
+alter table job_checkpoints enable row level security;
+create policy "로그인 사용자 읽기" on laws for select to authenticated using (true);
+create policy "로그인 사용자 읽기" on articles for select to authenticated using (true);
+create policy "로그인 사용자 읽기" on relations for select to authenticated using (true);
+create policy "로그인 사용자 읽기" on terms for select to authenticated using (true);
+create policy "로그인 사용자 읽기" on change_events for select to authenticated using (true);
+create policy "로그인 사용자 읽기" on review_queue for select to authenticated using (true);
+create policy "로그인 사용자 검토" on review_queue for update to authenticated using (true);

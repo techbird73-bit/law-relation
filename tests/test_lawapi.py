@@ -1,0 +1,60 @@
+# 법제처 응답 해석(목록 건수, 조문 수 세기) 로직을 검증하는 단위 테스트
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
+import lawapi  # noqa: E402
+
+
+class ParseSearchTest(unittest.TestCase):
+    def test_law_list(self):
+        xml = """<LawSearch><totalCnt>5432</totalCnt><page>1</page>
+        <law id="1"><법령일련번호>270000</법령일련번호><법령명한글>지방자치법</법령명한글><법령구분명>법률</법령구분명></law>
+        <law id="2"><법령일련번호>270001</법령일련번호><법령명한글>지방자치법 시행령</법령명한글><법령구분명>대통령령</법령구분명></law>
+        </LawSearch>"""
+        total, items = lawapi.parse_search(xml, "law")
+        self.assertEqual(total, 5432)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[1]["법령구분명"], "대통령령")
+        self.assertEqual(lawapi.body_params("law", items[0]), {"target": "law", "MST": "270000"})
+
+    def test_ordin_list_uses_law_tag(self):
+        xml = """<OrdinSearch><totalCnt>150000</totalCnt>
+        <law id="1"><자치법규일련번호>1589887</자치법규일련번호><자치법규명>서울특별시 조례</자치법규명></law>
+        </OrdinSearch>"""
+        total, items = lawapi.parse_search(xml, "ordin")
+        self.assertEqual(total, 150000)
+        self.assertEqual(lawapi.body_params("ordin", items[0])["MST"], "1589887")
+
+
+class CountArticlesTest(unittest.TestCase):
+    def test_law_counts_only_real_articles(self):
+        xml = """<법령><조문>
+        <조문단위><조문여부>전문</조문여부><조문내용>제1장 총칙</조문내용></조문단위>
+        <조문단위><조문여부>조문</조문여부><조문내용>제1조(목적) 이 법은</조문내용></조문단위>
+        <조문단위><조문여부>조문</조문여부><조문내용>제2조(정의) 이 법에서</조문내용></조문단위>
+        </조문></법령>"""
+        count, chars = lawapi.count_law_articles(xml)
+        self.assertEqual(count, 2)
+        self.assertGreater(chars, 0)
+
+    def test_text_articles_line_heads_only(self):
+        # 줄 중간의 "제3조에 따라" 같은 인용은 세지 않아야 한다.
+        xml = """<AdmRulService><조문내용>제1조(목적) 이 규정은 제3조에 따라 정한다.
+제2조 (정의) 용어의 뜻은 다음과 같다.
+제2조의2(적용) 법 제5조를 준용한다.
+제 10 조(기타) 끝.</조문내용></AdmRulService>"""
+        count, _, method = lawapi.count_text_articles(xml)
+        self.assertEqual(count, 4)
+        self.assertEqual(method, "조문태그")
+
+    def test_text_articles_fallback_to_full_text(self):
+        xml = "<OrdinService><조><본문>제1조(목적) 가.\n제2조(정의) 나.</본문></조></OrdinService>"
+        count, _, method = lawapi.count_text_articles(xml)
+        self.assertEqual(count, 2)
+        self.assertEqual(method, "전체텍스트")
+
+
+if __name__ == "__main__":
+    unittest.main()
