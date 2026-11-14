@@ -111,6 +111,26 @@
 - 이 속도면 전체 19.2만 건에 약 140시간, GitHub Actions 약 8,400분이 필요해 무료 제공량(월 2,000분)을 크게 넘는다.
 - 대안: 최초 전체 수집은 이 PC에서 Supabase로 바로 올리고(약 하루), GitHub Actions는 하루 수십~수백 건 수준인 증분 수집에만 쓴다.
 
+## 2026-11-15 부가 API 실측 (사용자가 법제처 제공 API 전부 활용신청)
+
+공식 가이드 이름은 `guideResult.do`에 `htmlName`을 POST하면 볼 수 있다(예: lsDelegated, lsChgListGuide, lsStmdInfoGuide, thdCmpInfoGuide, lsOrdinConListGuide).
+지방자치법으로 실제 호출해 모두 정상 응답을 확인했다.
+
+| API | 요청 | 지방자치법 응답 |
+|---|---|---|
+| 위임법령 | `lawService.do?target=lsDelegated&ID=법령ID` | 4.7MB |
+| 법령 체계도 | `lawService.do?target=lsStmd&MST=..` | 5.3MB |
+| 3단비교(위임조문) | `lawService.do?target=thdCmp&MST=..&knd=2` | 0.2MB |
+| 법령 변경이력 | `lawSearch.do?target=lsHstInf&regDt=YYYYMMDD` | 11/13 하루 91건 |
+| 일자별 조문 개정이력 | `lawSearch.do?target=lsJoHstInf&ID=..&fromRegDt=..&toRegDt=..` | 17건 |
+| 법령-자치법규 연계 | `lawSearch.do?target=lnkLs&query=법령명` | 2건 |
+
+- **위임법령(lsDelegated)이 핵심 발견이다.** 법제처가 직접 만든 조문 단위 링크 정보로, 각 링크에 위임구분, 대상 법령·조문, 링크텍스트, 조항호목 위치가 들어 있다.
+  - 지방자치법의 위임구분 분포: 인용법령 86, 위임자치법규 46, 시행령 32, 시행규칙 18.
+  - 즉 법령의 **위임(시행령·시행규칙·자치법규)과 인용 관계를 법제처 데이터로 바로** 얻을 수 있다. 직접 만드는 규칙 파서는 행정규칙·자치법규가 법령을 인용하는 부분과, 법제처 링크의 누락 확인 용도로 범위를 줄일 수 있다.
+  - 응답이 커서(큰 법령은 수 MB) 법령 5,630건 전체 수집 시 용량을 따로 재야 한다.
+- 법령 변경이력(lsHstInf)은 날짜 하나에 바뀐 법령 목록을 준다. 증분 수집에 쓴다.
+
 ## 2026-11-14 규모 측정 방식
 
 - 법령은 5천 건 남짓이라 목록 전체를 받아 종류별 건수까지 센다. 행정규칙·자치법규는 전체 건수만 받고 무작위 페이지에서 본문 표본을 뽑는다.
