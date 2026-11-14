@@ -30,9 +30,13 @@ create table articles (
   jo_no         int,
   jo_branch     int not null default 0,
   title         text,
+  location      text,                        -- 편·장·절 위치 (예: '제1장 총강 제2절 사무')
   content       text not null,
-  structure     jsonb,                       -- 항·호·목 구조
+  structure     jsonb,                       -- 항·호·목 번호 골격과 본문 줄 번호. 원문은 content에만 둔다(중복 저장 방지)
   is_addendum   boolean not null default false,
+  is_deleted    boolean not null default false,
+  effective_at  date,                        -- 조문별 시행일자
+  note          text,                        -- 조문참고자료 (예: [본조신설 1990ㆍ8ㆍ28])
   content_hash  text not null,
   cluster_id    bigint,                      -- 거의 같은 조례 조문 묶음의 대표 조문 id
   unique (law_id, article_key)

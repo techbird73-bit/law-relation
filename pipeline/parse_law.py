@@ -24,19 +24,30 @@ def content_hash(text: str) -> str:
     return hashlib.sha256(re.sub(r"\s+", " ", text).strip().encode("utf-8")).hexdigest()
 
 
-def _structure(unit) -> tuple[list[dict], list[str]]:
-    """항·호·목 구조와, 본문을 만들 줄 목록을 함께 돌려준다."""
+def _structure(unit, start: int) -> tuple[list[dict], list[str]]:
+    """항·호·목 구조와, 본문을 만들 줄 목록을 함께 돌려준다.
+    "줄"은 본문(줄바꿈 기준)에서 그 항·호·목이 시작하는 줄 번호다. start는 조문 머리 다음 줄."""
     hangs, lines = [], []
+    cur = start
+
+    def add(item: dict) -> None:
+        nonlocal cur
+        item["줄"] = cur
+        lines.append(item["내용"])
+        cur += max(1, len(item["내용"].splitlines()))
+
     for hang in unit.findall("항"):
         h = {"항": _text(hang, "항번호") or None, "내용": _clean(_text(hang, "항내용")), "호": []}
         if h["내용"]:
-            lines.append(h["내용"])
+            add(h)
+        else:
+            h["줄"] = None
         for ho in hang.findall("호"):
             o = {"호": _text(ho, "호번호"), "내용": _clean(_text(ho, "호내용")), "목": []}
-            lines.append(o["내용"])
+            add(o)
             for mok in ho.findall("목"):
                 m = {"목": _text(mok, "목번호"), "내용": _clean(_text(mok, "목내용"))}
-                lines.append(m["내용"])
+                add(m)
                 o["목"].append(m)
             h["호"].append(o)
         hangs.append(h)
@@ -84,7 +95,7 @@ def parse_law(xml_text: str) -> dict:
             continue
         jo = int(_text(unit, "조문번호") or 0)
         branch = int(_text(unit, "조문가지번호") or 0)
-        hangs, lines = _structure(unit)
+        hangs, lines = _structure(unit, max(1, len(head.splitlines())))
         text = "\n".join([head] + lines)
         articles.append({
             "article_key": f"{jo:04d}{branch:02d}",

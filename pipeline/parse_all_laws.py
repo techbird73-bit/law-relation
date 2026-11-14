@@ -11,6 +11,18 @@ from storage import make_storage
 OUT = lawapi.PROJECT_ROOT / "data" / "parsed" / "law.jsonl.gz"
 
 
+def line_numbers_ok(article: dict) -> bool:
+    """항·호·목의 "줄"이 본문에서 그 내용의 첫 줄을 가리키는지 확인한다."""
+    body = article["본문"].splitlines()
+    for h in article["구조"]:
+        items = ([h] if h["줄"] is not None else []) + h["호"] + [m for o in h["호"] for m in o["목"]]
+        for it in items:
+            first = (it["내용"].splitlines() or [""])[0]
+            if it["줄"] >= len(body) or body[it["줄"]] != first:
+                return False
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description="법령 원본 전체 파싱")
     ap.add_argument("--storage", choices=["auto", "local", "supabase"], default="local")
@@ -45,6 +57,9 @@ def main():
             dup = [k for k, n in Counter(a["article_key"] for a in arts).items() if n > 1]
             if dup:
                 issues.append({"key": key, "법령": item.get("법령명한글"), "문제": f"같은 조문 번호 반복 {dup[:5]}"})
+            bad_lines = [a["article_key"] for a in arts if not line_numbers_ok(a)]
+            if bad_lines:
+                issues.append({"key": key, "법령": item.get("법령명한글"), "문제": f"항·호·목 줄 번호 불일치 {bad_lines[:5]}"})
             for a in arts:
                 if not a["삭제"]:
                     hashes[a["content_hash"]] += 1

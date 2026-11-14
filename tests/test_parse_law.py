@@ -62,6 +62,15 @@ class ParseLawTest(unittest.TestCase):
         self.assertEqual(a["구조"][0]["호"][0]["목"][0]["목"], "가.")
         self.assertEqual(a["본문"].splitlines()[1:], ["1. 외교, 국방 등 국가의 존립에 필요한 사무", "가. 외교"])
 
+    def test_line_numbers_point_into_body(self):
+        for a in self.r["articles"]:
+            body = a["본문"].splitlines()
+            for h in a["구조"]:
+                items = ([h] if h["줄"] is not None else []) + h["호"] + [m for o in h["호"] for m in o["목"]]
+                for it in items:
+                    self.assertEqual(body[it["줄"]], it["내용"].splitlines()[0])
+        self.assertEqual(self.by_key["001500"]["구조"][0]["호"][0]["줄"], 1)
+
     def test_branch_title_and_reference(self):
         a = self.by_key["001102"]
         self.assertEqual((a["조"], a["가지"]), (11, 2))
