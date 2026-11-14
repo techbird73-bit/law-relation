@@ -41,7 +41,9 @@ class SupabaseStorage:
     name = "Supabase"
 
     def __init__(self, url: str, secret_key: str, bucket: str = "raw"):
-        self.base = url.rstrip("/") + "/storage/v1"
+        # Data API 화면은 'https://xxx.supabase.co/rest/v1/'처럼 경로를 붙여 보여준다. 주소 부분만 쓴다.
+        parsed = urllib.parse.urlparse(url.strip())
+        self.base = f"{parsed.scheme}://{parsed.netloc}/storage/v1"
         self.bucket = bucket
         self.headers = {"apikey": secret_key, "Authorization": f"Bearer {secret_key}"}
         self._ensure_bucket()
