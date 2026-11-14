@@ -34,6 +34,10 @@ class LoadDbTest(unittest.TestCase):
         self.assertEqual((row["status"], row["short_name"]), ("현행", None))
         self.assertEqual(row["raw_path"], "law/001656/280000.xml.gz")
 
+    def test_old_admrul_version_is_history(self):
+        old = {**PARSED, "law": {**PARSED["law"], "현행여부": "N"}}
+        self.assertEqual(load_db.law_row("admrul", old, date(2026, 11, 15))["status"], "연혁")
+
     def test_skeleton_drops_text_keeps_line_numbers(self):
         sk = load_db.skeleton(PARSED["articles"][0]["구조"])
         self.assertEqual(sk, [{"항": None, "줄": None, "호": [{"호": "1.", "줄": 1, "목": []}]}])

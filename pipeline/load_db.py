@@ -39,7 +39,8 @@ def law_row(source: str, parsed: dict, today: date) -> dict:
         "source": source, "source_id": law["법령ID"], "mst": law["MST"], "name": law["법령명"],
         "short_name": law["약칭"] or None, "kind": law["법종구분"] or None, "authority": law["소관부처"] or None,
         "promulgated_at": to_date(law["공포일자"]), "effective_at": effective,
-        "status": "시행예정" if effective and effective > today else "현행",
+        # 행정규칙 목록에는 연혁(옛 버전)도 섞여 있어 현행여부=N이면 연혁으로 둔다.
+        "status": "연혁" if law.get("현행여부") == "N" else "시행예정" if effective and effective > today else "현행",
         "raw_path": f"{source}/{law['법령ID']}/{law['MST']}.xml.gz",
     }
 
@@ -106,11 +107,12 @@ def main():
     import psycopg
     ap = argparse.ArgumentParser(description="파싱 결과 DB 적재")
     ap.add_argument("--source", default="law", choices=["law", "admrul", "ordin"])
+    ap.add_argument("--file", help="파싱 결과 파일 이름 (기본: {source}.jsonl.gz, 개발 세트는 admrul_dev.jsonl.gz)")
     args = ap.parse_args()
     with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
         if apply_schema(conn):
             print("schema.sql 적용 완료")
-        stats = load(conn, args.source, PARSED / f"{args.source}.jsonl.gz")
+        stats = load(conn, args.source, PARSED / (args.file or f"{args.source}.jsonl.gz"))
         print("적재:", json.dumps(stats, ensure_ascii=False))
         db = conn.execute(
             "select count(*) filter (where not is_addendum), count(*) filter (where is_addendum) "
