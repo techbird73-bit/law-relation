@@ -1,0 +1,200 @@
+# 조문 본문에서 인용(내부·외부·법령 단위)과 특례·준용을 규칙으로 뽑는 추출기. 대상 법령·조문 찾기는 build_relations.py가 한다
+import re
+
+SELF = None  # 같은 법령(내부 인용)
+
+LAW_NAME = re.compile(r"「([^」]{2,120})」")
+# 조 번호 + 항·호·목. "제2조의2제3항제1호가목"
+ART = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?"
+                 r"((?:\s*제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호(?:\s*의\s*\d+)?)?(?:\s*[가-하]\s*목)?)")
+SAME_JO = re.compile(r"같은\s*조\s*((?:제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호(?:\s*의\s*\d+)?)?)")
+# 앞 조 번호를 이어받는 사이말: "제3조제1항 및 제2항, 제5조", "제10조부터 제12조까지"
+# 범위 끝("까지"), 괄호 제목("제301조(강간등 상해)ㆍ제302조"), "의 규정"도 사이말로 본다(실측).
+CHAIN_GAP = re.compile(r"^(?:\s*(?:및|또는|,|ㆍ|·|와|과|이나|나|부터|내지|~|그리고|까지|의\s*규정|의|"
+                       r"제\s*\d+\s*[항호](?:\s*의\s*\d+)?|[가-하]\s*목|본문|단서|전단|후단|"
+                       r"각\s*호(?:\s*외의\s*부분)?|\([^()]{0,40}\)))*\s*$")
+RANGE_GAP = re.compile(r"부터\s*$|내지\s*$|~\s*$")
+# "같은 법", 옛 표기 "동법"(실측: 행정규칙·조례)
+PAREN_TAIL = r"\s*(?:\([^()]{0,40}\))?\s*$"  # "같은 법 시행령(이하 “영”이라 한다) 제23조"
+SAME_LAW = re.compile(r"(?:같은\s*|(?<![가-힣])동\s*)(법률|법|영|규칙|조례|고시|훈령|예규|시행령|시행규칙)" + PAREN_TAIL)
+SAME_LAW_SUB = re.compile(r"(?:같은\s*|(?<![가-힣])동\s*)법\s*시행(령|규칙)" + PAREN_TAIL)
+# 약칭을 정의하지 않고 쓴 "법 제56조"(실측: 형사소송규칙의 "법" = 형사소송법). 내부로 단정하지 않고 대상 미상으로 둔다.
+BARE_ALIAS = re.compile(r"(?<![가-힣A-Za-z0-9])(법|영|규칙|조례|시행령|시행규칙)\s*$")
+UNKNOWN = "?"  # 대상 미상 표시. build_relations에서 '대상 확인 필요'로 남는다
+BRACKET_SUB = re.compile(r"「([^」]+)」\s*시행(령|규칙)\s*$")  # 「국가계약법」 시행령 제51조
+ADDENDUM_REF = re.compile(r"부\s*칙\s*$")  # "…일부개정법률 부칙 제41조"는 다른 법령의 부칙이라 건너뛴다
+# 「」 없이 쓴 법령 이름의 끝말. 실제로 있는 이름인지는 known()으로 확인한다.
+LAWLIKE_END = re.compile(r"(법|법률|령|규칙|규정|조례|고시|훈령|예규|지침|요령|기준)$")
+ALIAS_ANY = re.compile(r"\(\s*이하\s*[“\"'‘]\s*([^”\"'’]{1,12}?)\s*[”\"'’]\s*(?:이)?라\s*한다\s*\)")
+THIS_LAW = re.compile(r"이\s*(법|영|규칙|조례|고시|훈령|예규|규정|지침)\s*$")
+EXCEPTION_AFTER = re.compile(r"^(?:\s*(?:의\s*규정|본문|단서|각\s*호\s*외의\s*부분|전단|후단))?\s*에도\s*불구하고")
+SPECIAL_AFTER = re.compile(r"^(?:\s*의\s*규정)?\s*에\s*(?:대한|관한)\s*특례")
+MUTATIS = re.compile(r"준용")
+SENTENCE_END = re.compile(r"다\.|\n")
+
+
+def default_aliases(name: str) -> dict[str, str]:
+    """시행령·시행규칙은 상위 법령을 "법", 시행령을 "영"이라 부르는 관례가 있다. 조례 시행규칙은 상위 조례를 "조례"라 부른다."""
+    aliases = {}
+    for suffix in (" 시행령", " 시행규칙"):
+        if name.endswith(suffix):
+            base = name[: -len(suffix)]
+            if base.endswith("조례"):
+                aliases["조례"] = base
+            else:
+                aliases["법"] = base
+                if suffix == " 시행규칙":
+                    aliases["영"] = base + " 시행령"
+    return aliases
+
+
+def bare_law(before: str, known) -> str | None:
+    """「」 없이 쓴 법령 이름("지방재정법 제32조", "상속세 및 증여세법 제61조")을 앞말 끝에서 찾는다. 긴 이름부터 맞춰 본다."""
+    if known is None:
+        return None
+    words = re.findall(r"[^\s()“”\"',.]+", before.rstrip()[-80:])
+    for k in range(min(8, len(words)), 0, -1):
+        cand = " ".join(words[-k:])
+        if LAWLIKE_END.search(cand) and known(cand):
+            return cand
+    return None
+
+
+def build_aliases(name: str, articles: list[dict], known=None) -> dict[str, str]:
+    aliases = default_aliases(name)
+    for a in articles:
+        text = a["본문"]
+        for m in ALIAS_ANY.finditer(text):
+            before = text[max(0, m.start() - 120):m.start()]
+            br = re.search(r"「([^」]+)」\s*$", before)
+            target = br.group(1).strip() if br else bare_law(before, known)
+            if target:
+                aliases[m.group(1).strip()] = target
+    return aliases
+
+
+def _part(s: str) -> str:
+    return re.sub(r"\s+", "", s or "")
+
+
+def _alias_re(aliases: dict[str, str]):
+    if not aliases:
+        return None
+    keys = sorted(aliases, key=len, reverse=True)
+    return re.compile(r"(?<![가-힣A-Za-z0-9])(" + "|".join(map(re.escape, keys)) + r")\s*$")
+
+
+def extract(text: str, aliases: dict[str, str], known=None) -> list[dict]:
+    """한 조문 본문의 인용 목록. 각 항목:
+    law(인용 법령 이름, 내부면 None), jo, branch(조·가지), part(항·호·목), range_to((조, 가지) 범위 끝),
+    type('인용'|'특례'), mutatis(준용 여부), level('조문'|'법령'), start(본문 위치), text(원문 표기)."""
+    alias_re = _alias_re(aliases)
+    tokens = sorted([(m.start(), "law", m) for m in LAW_NAME.finditer(text)] +
+                    [(m.start(), "art", m) for m in ART.finditer(text)] +
+                    [(m.start(), "same", m) for m in SAME_JO.finditer(text)], key=lambda t: t[0])
+    out: list[dict] = []
+    last_law = None          # "같은 법"이 가리킬 최근 외부 법령
+    prev = None              # 바로 앞 조 인용
+    prev_end = 0
+    chain: list[dict] = []   # 같은 법령을 이어받는 인용 묶음
+
+    def close_chain(end: int):
+        """묶음이 끝나면 뒤따르는 '에도 불구하고'·'특례'·'준용'을 묶음 전체에 적용한다."""
+        if not chain:
+            return
+        after = text[end:end + 40]
+        exc = EXCEPTION_AFTER.match(after) or SPECIAL_AFTER.match(after)
+        sentence = text[end:]
+        stop = SENTENCE_END.search(sentence)
+        mut = bool(MUTATIS.search(sentence[: stop.end() if stop else 200]))
+        for c in chain:
+            if exc and c["law"] is not SELF:
+                c["type"] = "특례"
+            c["mutatis"] = mut
+        chain.clear()
+
+    for pos, kind, m in tokens:
+        if kind == "law":
+            close_chain(prev_end)
+            last_law = m.group(1).strip()
+            # 「X」(이하 "법"이라 한다) 제2조처럼 괄호를 사이에 두고 조가 올 수 있다.
+            follows = re.match(r"\s*(?:\([^()]{0,40}\))?\s*(?:시행(?:령|규칙)\s*)?제\s*\d+\s*조", text[m.end():])
+            if not follows:
+                # 법령 단위 인용: 「방송법」에 따른
+                c = {"law": last_law, "jo": None, "branch": 0, "part": "", "range_to": None, "type": "인용",
+                     "mutatis": False, "level": "법령", "start": pos, "text": m.group(0)}
+                out.append(c)
+                chain.append(c)
+                close_chain(m.end())
+            prev, prev_end = None, m.end()
+            continue
+        if kind == "same":
+            if prev is None or m.start() < prev_end:
+                continue
+            gap = text[prev_end:m.start()]
+            if len(gap) > 80:
+                continue
+            c = dict(prev, part=_part(m.group(1)), range_to=None, type="인용", start=pos, text=m.group(0), level="조문")
+            out.append(c)
+            chain.append(c)
+            prev_end = m.end()
+            continue
+        # 조 인용
+        if m.start() < prev_end:
+            continue  # "같은 조 제2항"처럼 이미 읽은 부분
+        before = text[max(0, m.start() - 60):m.start()]
+        gap = text[prev_end:m.start()]
+        law_m = re.search(r"「([^」]+)」\s*(?:\([^()]{0,40}\))?\s*$", before)
+        ref_range = False
+        if ADDENDUM_REF.search(before):
+            close_chain(prev_end)
+            prev, prev_end = None, m.end()
+            continue
+        if BRACKET_SUB.search(before):
+            close_chain(prev_end)
+            sub = BRACKET_SUB.search(before)
+            law = sub.group(1).strip() + (" 시행령" if sub.group(2) == "령" else " 시행규칙")
+        elif law_m:
+            close_chain(prev_end)
+            law = law_m.group(1).strip()
+        elif SAME_LAW_SUB.search(before):
+            close_chain(prev_end)
+            law = (last_law + (" 시행령" if SAME_LAW_SUB.search(before).group(1) == "령" else " 시행규칙")
+                   if last_law else UNKNOWN + "같은 법 시행령")
+        elif SAME_LAW.search(before):
+            close_chain(prev_end)
+            law = last_law or UNKNOWN + "같은 법"
+        elif THIS_LAW.search(before):
+            close_chain(prev_end)
+            law = SELF
+        elif alias_re and alias_re.search(before):
+            close_chain(prev_end)
+            law = aliases[alias_re.search(before).group(1)]
+        elif prev is not None and len(gap) < 120 and CHAIN_GAP.match(gap):
+            law = prev["law"]
+            ref_range = bool(RANGE_GAP.search(gap))
+        elif bare_law(before, known):
+            close_chain(prev_end)
+            law = bare_law(before, known)
+        elif BARE_ALIAS.search(before):
+            close_chain(prev_end)
+            law = UNKNOWN + BARE_ALIAS.search(before).group(1)
+        else:
+            close_chain(prev_end)
+            law = SELF
+        jo, br = int(m.group(1)), int(m.group(2) or 0)
+        if ref_range and prev is not None and prev.get("jo") is not None:
+            # "제10조부터 제12조까지": 앞 인용을 범위로 바꾼다. 실제 조문 펼치기는 대상 법령의 조문 목록으로 한다.
+            prev["range_to"] = (jo, br)
+            prev["text"] = text[prev["start"]:m.end()]
+            prev_end = m.end()
+            continue
+        c = {"law": law, "jo": jo, "branch": br, "part": _part(m.group(3)), "range_to": None, "type": "인용",
+             "mutatis": False, "level": "조문", "start": pos, "text": m.group(0)}
+        out.append(c)
+        chain.append(c)
+        if law is not SELF and not law.startswith(UNKNOWN):
+            last_law = law
+        prev, prev_end = c, m.end()
+    close_chain(prev_end)
+    return out

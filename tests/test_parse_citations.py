@@ -1,0 +1,105 @@
+# 인용 추출기를 실제 법령 문장(외부·내부·같은 법·같은 조·약칭·범위·특례·준용)으로 검증하는 테스트
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
+import parse_citations as pc  # noqa: E402
+
+
+def refs(text, aliases=None):
+    return [(c["law"], c["jo"], c["branch"], c["part"], c["type"], c["level"]) for c in pc.extract(text, aliases or {})]
+
+
+class CitationTest(unittest.TestCase):
+    def test_external_article(self):
+        r = refs("…「위생용품 관리법」 제2조제1호에 따른 위생용품은 제외한다")
+        self.assertEqual(r, [("위생용품 관리법", 2, 0, "제1호", "인용", "조문")])
+
+    def test_internal_article_and_range(self):
+        cs = pc.extract("제75조제1항부터 제3항까지의 규정에 따른 취소, 제48조의2부터 제48조의5까지", {})
+        self.assertEqual([(c["law"], c["jo"], c["branch"], c["range_to"]) for c in cs],
+                         [(None, 75, 0, None), (None, 48, 2, (48, 5))])
+
+    def test_same_law_and_same_jo(self):
+        r = refs("다만, 「식품위생법」 제75조제5항, 제82조제1항 단서 및 같은 조 제2항에 대하여 같은 법 제80조에 따라")
+        self.assertEqual(r, [("식품위생법", 75, 0, "제5항", "인용", "조문"), ("식품위생법", 82, 0, "제1항", "인용", "조문"),
+                             ("식품위생법", 82, 0, "제2항", "인용", "조문"), ("식품위생법", 80, 0, "", "인용", "조문")])
+
+    def test_law_level(self):
+        self.assertEqual(refs("「영화 및 비디오물의 진흥에 관한 법률」에 따른 영화"),
+                         [("영화 및 비디오물의 진흥에 관한 법률", None, 0, "", "인용", "법령")])
+
+    def test_alias_definition_and_use(self):
+        text = "“장애인”이란 「장애인복지법」(이하 “법”이라 한다) 제2조제1항에 해당하는 사람을 말한다. 2. 법 제2조제4항에 따른"
+        aliases = pc.build_aliases("거창군 조례", [{"본문": text}])
+        self.assertEqual(aliases, {"법": "장애인복지법"})
+        r = refs(text, aliases)
+        self.assertEqual([x[:4] for x in r], [("장애인복지법", 2, 0, "제1항"), ("장애인복지법", 2, 0, "제4항")])
+
+    def test_default_aliases_for_decree_and_rule(self):
+        self.assertEqual(pc.default_aliases("재난 및 안전관리 기본법 시행규칙"),
+                         {"법": "재난 및 안전관리 기본법", "영": "재난 및 안전관리 기본법 시행령"})
+        self.assertEqual(pc.default_aliases("거창군 재난관리기금 운용 및 관리 조례 시행규칙"),
+                         {"조례": "거창군 재난관리기금 운용 및 관리 조례"})
+        aliases = pc.default_aliases("소방기본법 시행규칙")
+        r = refs("구급대원은 영 제21조제1항에 따라 이송하지 아니하는 경우 법 제11조 및 이 규칙 제3조에 따라", aliases)
+        self.assertEqual([x[:2] for x in r], [("소방기본법 시행령", 21), ("소방기본법", 11), (None, 3)])
+
+    def test_word_ending_in_alias_is_not_alias(self):
+        r = refs("「민법」 제3조, 형법 제5조", {"법": "X법"})  # "형법"의 '법'은 약칭이 아니다
+        self.assertEqual([x[:2] for x in r], [("민법", 3), (None, 5)])
+
+    def test_exception_is_special(self):
+        r = refs("위원장 등은 「정부조직법」 제10조에도 불구하고 정부위원이 된다.")
+        self.assertEqual(r, [("정부조직법", 10, 0, "", "특례", "조문")])
+        r = refs("「국가공무원법」 제26조 및 제28조의 규정에도 불구하고 임용한다.")
+        self.assertEqual([x[4] for x in r], ["특례", "특례"])
+        self.assertEqual(refs("제5조에도 불구하고")[0][4], "인용")  # 같은 법 안의 예외는 특례가 아니다
+
+    def test_mutatis(self):
+        cs = pc.extract("항고에 관하여는 제57조부터 제62조까지의 규정을 준용한다. 제70조에 따라 한다.", {})
+        self.assertEqual([(c["jo"], c["mutatis"]) for c in cs], [(57, True), (70, False)])
+
+    def test_list_after_range_and_titles_keeps_law(self):
+        r = refs("「자본시장과 금융투자업에 관한 법률」 제30조부터 제33조까지, 제40조, 제61조, 제63조(같은 법 제6조에 따른)")
+        self.assertEqual([x[:2] for x in r], [("자본시장과 금융투자업에 관한 법률", n) for n in (30, 40, 61, 63, 6)])
+        r = refs("「형법」 제301조(강간등 상해ㆍ치상)ㆍ제302조(미성년자등에 대한 간음)ㆍ제303조")
+        self.assertEqual([x[:2] for x in r], [("형법", 301), ("형법", 302), ("형법", 303)])
+
+    def test_bare_law_names(self):
+        known = {"지방재정법", "상속세 및 증여세법", "대한민국헌법", "헌법"}.__contains__
+        cs = pc.extract("지방재정법 제32조의6에 따라, 상속세 및 증여세법 제61조 제1항 및 같은법 시행령 제50조, 헌법 제37조", {}, known)
+        self.assertEqual([(c["law"], c["jo"], c["branch"]) for c in cs],
+                         [("지방재정법", 32, 6), ("상속세 및 증여세법", 61, 0), ("상속세 및 증여세법 시행령", 50, 0), ("헌법", 37, 0)])
+        # 알려지지 않은 이름은 내부 인용으로 둔다
+        self.assertEqual(pc.extract("어느법 제3조", {}, known)[0]["law"], None)
+
+    def test_old_style_and_bracket_decree_and_addendum(self):
+        r = refs("「국가를 당사자로 하는 계약에 관한 법률」 시행령 제51조, 재난법 제54조 및 동법 시행령 제64조의2")
+        self.assertEqual([x[:2] for x in r][0], ("국가를 당사자로 하는 계약에 관한 법률 시행령", 51))
+        self.assertEqual(refs("법률 제11614호 조세특례제한법 일부개정법률 부칙 제41조에 따른"), [])
+
+    def test_bare_alias_definition(self):
+        known = {"전통시장 및 상점가 육성을 위한 특별법 시행령"}.__contains__
+        text = "전통시장 및 상점가 육성을 위한 특별법 시행령(이하 “시행령”이라 한다)제19조제2항제1호에 따른 위원"
+        aliases = pc.build_aliases("○○시 조례", [{"본문": text}], known)
+        self.assertEqual(aliases, {"시행령": "전통시장 및 상점가 육성을 위한 특별법 시행령"})
+
+    def test_undefined_alias_is_unknown_not_internal(self):
+        r = refs("①법 제179조의2제2항의 규정에 의하여 감정서의 설명을 하게 할 때")  # 형사소송규칙: "법"을 정의하지 않음
+        self.assertEqual(r[0][0], pc.UNKNOWN + "법")
+        r = refs("① 같은 법 시행령 제26조에 따라 신청서를 낸다.")  # 앞에 가리킬 법령이 없음
+        self.assertEqual(r[0][0], pc.UNKNOWN + "같은 법 시행령")
+        known = {"소비자기본법"}.__contains__
+        r = [(c["law"], c["jo"]) for c in pc.extract(
+            "「소비자기본법」 제29조 제1항 및 같은법 시행령(이하 “영”이라 한다) 제23조 규정에 따라", {}, known)]
+        self.assertEqual(r, [("소비자기본법", 29), ("소비자기본법 시행령", 23)])
+
+    def test_same_law_decree(self):
+        r = refs("「건축법」 제11조 및 같은 법 시행령 제8조에 따른")
+        self.assertEqual([x[:2] for x in r], [("건축법", 11), ("건축법 시행령", 8)])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -83,7 +83,11 @@ create table relations (
   evidence        text,                      -- 근거 문장. 원문에 실제로 있는지 검증한 것만 저장
   judge_key       text references llm_judgments(judge_key),
   status          text not null default '자동' check (status in ('자동', '검토필요', '확정', '기각')),
-  created_at      timestamptz not null default now()
+  created_at      timestamptz not null default now(),
+  dst_law_id      bigint references laws(id) on delete cascade,  -- 법령 단위 인용이거나 조문을 못 찾았을 때의 대상 법령
+  scope           text,                      -- 내부(같은 법령) / 외부
+  granularity     text,                      -- 조문 / 법령
+  mutatis         boolean not null default false  -- 준용 문장 안의 인용
 );
 create index on relations (src_article_id);
 create index on relations (dst_article_id);
