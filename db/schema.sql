@@ -73,7 +73,7 @@ create table relations (
   src_article_id  bigint not null references articles(id) on delete cascade,
   dst_article_id  bigint references articles(id) on delete cascade,  -- 대상을 아직 찾지 못하면 비워 둔다
   dst_text        text,                      -- 원문에 적힌 인용 표기 (예: 「지방자치법」 제5조제2항)
-  type            text not null check (type in ('인용', '위임', '유사제도', '유사개념', '동반개정이력')),
+  type            text not null check (type in ('인용', '위임', '특례', '유사제도', '유사규정', '유사개념', '동반개정이력')),
   src_part        text,                      -- 예: '제2항제3호'
   dst_part        text,
   method          text not null check (method in ('규칙', 'API', '임베딩', 'LLM')),
