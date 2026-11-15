@@ -27,6 +27,10 @@ class MakeDevsetTest(unittest.TestCase):
     def test_sido(self):
         self.assertEqual(make_devset.sido("강원특별자치도 평창군"), "강원특별자치도")
         self.assertEqual(make_devset.sido("세종특별자치시"), "세종특별자치시")
+        # 교육청과 통합·개칭 전 기관은 해당 시도 묶음에 들어간다
+        self.assertEqual(make_devset.sido("경기도교육청"), "경기도")
+        self.assertEqual(make_devset.sido("(구)광주광역시교육청"), "전남광주통합특별시")
+        self.assertEqual(make_devset.sido("제주도교육청"), "제주특별자치도")
 
     def test_ordin_whole_orgs_per_sido(self):
         orgs, ids = make_devset.sample_ordin(ORDIN, 0.1, 1)

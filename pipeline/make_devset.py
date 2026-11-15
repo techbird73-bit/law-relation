@@ -30,9 +30,16 @@ def sample_admrul(items: list[dict], rate: float, seed: int) -> list[str]:
     return sorted(picked)
 
 
+# 통합·개칭 전 기관명(실측: "(구)광주광역시", "(구)전라남도", "제주도교육청")을 지금 시도로 모은다.
+SIDO_ALIAS = {"광주광역시": "전남광주통합특별시", "전라남도": "전남광주통합특별시", "제주도": "제주특별자치도"}
+
+
 def sido(org: str) -> str:
-    """지자체기관명의 첫 낱말이 시도다. 예: '강원특별자치도 평창군' → '강원특별자치도'."""
-    return org.split()[0] if org.strip() else ""
+    """지자체기관명의 첫 낱말이 시도다. 예: '강원특별자치도 평창군' → '강원특별자치도'.
+    교육청과 '(구)' 기관은 따로 한 묶음이 되면 묶음마다 최소 1곳씩 뽑혀 비율이 부풀므로 해당 시도에 넣는다."""
+    head = org.split()[0] if org.strip() else ""
+    head = head.removeprefix("(구)").removesuffix("교육청")
+    return SIDO_ALIAS.get(head, head)
 
 
 def sample_ordin(items: list[dict], rate: float, seed: int) -> tuple[list[str], list[str]]:
