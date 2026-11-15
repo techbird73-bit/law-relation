@@ -200,7 +200,11 @@ def parse_admrul(xml_text: str) -> dict:
     if len(articles) == 1 and len(articles[0]["본문"]) < 300 and PLACEHOLDER.search(articles[0]["본문"]):
         articles = []
 
-    # 부칙은 공포일자·공포번호·내용이 묶음 없이 차례로 온다.
+    return {"law": law, "articles": articles, "addenda": parse_addenda(root)}
+
+
+def parse_addenda(root) -> list[dict]:
+    """부칙은 공포일자·공포번호·내용이 묶음 없이 차례로 온다(행정규칙·자치법규 공통)."""
     addenda = []
     for b in root.iter("부칙"):
         dates = [(e.text or "").strip() for e in b.findall("부칙공포일자")]
@@ -210,4 +214,4 @@ def parse_admrul(xml_text: str) -> dict:
             if body:
                 addenda.append({"공포일자": dates[i] if i < len(dates) else "",
                                 "공포번호": nums[i] if i < len(nums) else "", "내용": body})
-    return {"law": law, "articles": articles, "addenda": addenda}
+    return addenda
