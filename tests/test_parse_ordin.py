@@ -61,6 +61,9 @@ class OrdinTest(unittest.TestCase):
         self.assertTrue(self.by_key["001200"]["삭제"])
         self.assertTrue(self.by_key["000200"]["삭제"])
         self.assertFalse(self.by_key["002700"]["삭제"])
+        for head in ["삭 제 <2022. 12. 23.>", "<삭제, 2022.12.30.>", "제8조2 삭제 <2024. 9. 27.>"]:
+            self.assertTrue(parse_ordin.DELETED_BARE.match(head), head)
+        self.assertFalse(parse_ordin.DELETED_BARE.match("삭제된 조문의 효력은 다음과 같다."))
 
     def test_addenda(self):
         self.assertEqual([(b["공포일자"], b["공포번호"]) for b in self.r["addenda"]], [("20241231", "2909")])

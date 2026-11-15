@@ -5,8 +5,8 @@ import xml.etree.ElementTree as ET
 from parse_admrul import LINE_HEADING, _lines, is_article_head, parse_addenda, text_structure
 from parse_law import DELETED, HEADING, HEADING_LEVELS, _text, content_hash
 
-# 머리 줄이 "삭제 <2024. 7. 26.>"뿐인 조문(실측)도 삭제로 본다.
-DELETED_BARE = re.compile(r"^삭제\s*(?:<[^>]*>)?\s*$")
+# 머리 줄이 "삭제 <2024. 7. 26.>", "삭 제 <…>", "<삭제, 2022.12.30.>", "제8조2 삭제"뿐인 조문(실측)도 삭제로 본다.
+DELETED_BARE = re.compile(r"^(?:제\s*\d+\s*조\S*\s*)?[<〈]?\s*삭\s*제[^가-힣]*$")
 TITLE_IN_HEAD = re.compile(r"^제\s*\d+\s*조(?:\s*의\s*\d+)?\s*\(([^)]*)\)")
 # 칸 안에서 새 조문을 알아보는 머리: "제13조(제목)" 또는 "제13조 삭제". 괄호나 삭제가 있어야 이어지는 문장("제13조에 따라")과 헷갈리지 않는다.
 INNER_HEAD = re.compile(r"^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?\s*(?:\(|삭제)")
