@@ -27,6 +27,19 @@ class FlagBoilerplateTest(unittest.TestCase):
             with mock.patch.object(fb.jb, "OUT_DIR", p):
                 self.assertEqual([v["judge_key"] for v in fb.targets(cache, "t")], ["a"])
 
+    def test_recheck_must_agree(self):
+        lines = [{"judge_key": "a", "version": fb.VERSION, "flag": True, "근거": ""},
+                 {"judge_key": "a", "version": fb.RECHECK_VERSION, "flag": False, "근거": ""},
+                 {"judge_key": "b", "version": fb.VERSION, "flag": True, "근거": ""},
+                 {"judge_key": "b", "version": fb.RECHECK_VERSION, "flag": True, "근거": ""},
+                 {"judge_key": "c", "version": fb.VERSION, "flag": False, "근거": ""}]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "b.jsonl"
+            p.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+            with mock.patch.object(fb, "OUT", p):
+                self.assertEqual({k: v["flag"] for k, v in fb.read_out().items()}, {"a": False, "b": True, "c": False})
+        self.assertEqual(list(fb.SCHEMA_RECHECK["properties"]), ["근거", "기관자체조항"])  # 근거를 먼저 쓴다
+
     def test_parse(self):
         self.assertEqual(fb.parse('{"기관자체조항": true, "근거": "직제"}'), (True, "직제"))
         self.assertIsNone(fb.parse("깨진 응답"))

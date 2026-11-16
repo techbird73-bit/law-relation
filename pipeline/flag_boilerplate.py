@@ -23,6 +23,10 @@ SYSTEM = """당신은 법제처 법령 심사관입니다. 두 조문이 '기관
 판단이 어려우면 '아니다'로 한다. 근거는 30자 안으로 쓴다."""
 SCHEMA = {"type": "object", "properties": {"기관자체조항": {"type": "boolean"}, "근거": {"type": "string"}},
           "required": ["기관자체조항", "근거"], "additionalProperties": False}
+# v1은 결론을 근거보다 먼저 써서 근거와 결론이 어긋난 경우가 많았다. 다시 확인할 때는 근거를 먼저 쓰게 한다
+RECHECK_VERSION = "boiler-v1b"
+SCHEMA_RECHECK = {"type": "object", "properties": {"근거": {"type": "string"}, "기관자체조항": {"type": "boolean"}},
+                  "required": ["근거", "기관자체조항"], "additionalProperties": False}
 
 
 def targets(cache: dict, scope: str) -> list[dict]:
@@ -37,9 +41,9 @@ def pair_text(v, arts) -> str:
     return user_text(arts[tuple(v["src"])], [arts[tuple(v["dst"])]]).replace("[기준 조문]", "[조문 A]").replace("[후보 1]", "[조문 B]")
 
 
-def params(text: str) -> dict:
+def params(text: str, schema: dict = SCHEMA) -> dict:
     return {"model": jb.MODEL, "max_tokens": 300, "system": SYSTEM, "thinking": {"type": "disabled"},
-            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": schema}},
             "messages": [{"role": "user", "content": text}]}
 
 
@@ -52,14 +56,30 @@ def parse(text: str):
 
 
 def read_out() -> dict:
-    return {json.loads(l)["judge_key"]: json.loads(l) for l in open(OUT, encoding="utf-8")} if OUT.exists() else {}
+    """judge_key → 최종 판별. 같은 열쇠가 여러 줄이면 v1과 다시 확인(v1b)이 모두 '예'일 때만 걸린 것으로 본다."""
+    out = {}
+    if not OUT.exists():
+        return out
+    for line in open(OUT, encoding="utf-8"):
+        r = json.loads(line)
+        prev = out.get(r["judge_key"])
+        if prev and r["version"] == RECHECK_VERSION:
+            r = dict(r, flag=prev["flag"] and r["flag"])
+        out[r["judge_key"]] = r
+    return out
 
 
-def run(scope: str, limit: float):
+def run(scope: str, limit: float, recheck: bool = False):
     from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
     from anthropic.types.messages.batch_create_params import Request
     done = read_out()
-    todo = [v for v in targets(jb.read_cache(), scope) if v["judge_key"] not in done]
+    if recheck:  # v1에서 걸렸고 아직 다시 확인하지 않은 쌍
+        version, schema = RECHECK_VERSION, SCHEMA_RECHECK
+        cache = jb.read_cache()
+        todo = [cache[k] for k, v in done.items() if v["flag"] and v["version"] == VERSION and k in cache]
+    else:
+        version, schema = VERSION, SCHEMA
+        todo = [v for v in targets(jb.read_cache(), scope) if v["judge_key"] not in done]
     arts = jb.load_articles({tuple(v["src"]) for v in todo} | {tuple(v["dst"]) for v in todo})
     c = jb.client()
     sample = todo[:: max(1, len(todo) // 30)][:30]
@@ -74,7 +94,7 @@ def run(scope: str, limit: float):
     for b in range(0, len(todo), jb.BATCH_SIZE):
         part = todo[b:b + jb.BATCH_SIZE]
         batch = c.messages.batches.create(requests=[
-            Request(custom_id=f"b{b + i:06d}", params=MessageCreateParamsNonStreaming(**params(pair_text(v, arts))))
+            Request(custom_id=f"b{b + i:06d}", params=MessageCreateParamsNonStreaming(**params(pair_text(v, arts), schema)))
             for i, v in enumerate(part)])
         ids.append(batch.id)
         print(f"배치 제출 {batch.id}: {len(part):,}", flush=True)
@@ -96,10 +116,10 @@ def run(scope: str, limit: float):
             if got is None:
                 retry.append(v)
             else:
-                rows.append({"judge_key": v["judge_key"], "version": VERSION, "flag": got[0], "근거": got[1]})
+                rows.append({"judge_key": v["judge_key"], "version": version, "flag": got[0], "근거": got[1]})
 
     def one(v):
-        r = c.messages.create(**params(pair_text(v, arts)))
+        r = c.messages.create(**params(pair_text(v, arts), schema))
         got = parse(next((x.text for x in r.content if x.type == "text"), ""))
         return v, got, (r.usage.input_tokens * jb.PRICE[0] + r.usage.output_tokens * jb.PRICE[1]) / 1e6
 
@@ -108,7 +128,7 @@ def run(scope: str, limit: float):
         for v, got, cost in ex.map(one, retry):
             extra += cost
             if got is not None:
-                rows.append({"judge_key": v["judge_key"], "version": VERSION, "flag": got[0], "근거": got[1]})
+                rows.append({"judge_key": v["judge_key"], "version": version, "flag": got[0], "근거": got[1]})
     with open(OUT, "a", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -118,16 +138,25 @@ def run(scope: str, limit: float):
 
 
 def load_db():
-    """기관 자체 조항으로 걸린 쌍의 필요도를 '하'로 내리고 근거 앞에 표시를 붙인다. 이미 붙은 행은 건너뛰어 여러 번 돌려도 안전하다."""
+    """걸린 쌍은 필요도를 '하'로 내리고 근거 앞에 표시를 붙인다. 다시 확인에서 풀린 쌍은 원래 필요도·근거로 되돌린다.
+    표시가 붙었는지로 판단하므로 여러 번 돌려도 안전하다."""
     import psycopg
-    keys = [k for k, v in read_out().items() if v["flag"]]
+    out, cache = read_out(), jb.read_cache()
+    on = [k for k, v in out.items() if v["flag"]]
+    off = [(cache[k]["result"]["필요도"], k) for k, v in out.items() if not v["flag"] and k in cache]
     with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
         conn.execute("set statement_timeout = 0")
         n = conn.execute("update relations set necessity = '하', rationale = %s || coalesce(rationale, '') "
                          "where judge_key = any(%s) and coalesce(rationale, '') not like %s",
-                         (TAG, keys, TAG + "%")).rowcount
+                         (TAG, on, TAG + "%")).rowcount
+        back = 0
+        with conn.cursor() as cur:
+            for nec, k in off:
+                cur.execute("update relations set necessity = %s, rationale = substr(rationale, %s) "
+                            "where judge_key = %s and rationale like %s", (nec, len(TAG) + 1, k, TAG + "%"))
+                back += cur.rowcount
         conn.commit()
-    print(f"필요도 '하'로 내림: {n:,}행", flush=True)
+    print(f"필요도 '하'로 내림: {n:,}행, 원래대로 되돌림: {back:,}행", flush=True)
 
 
 def main():
@@ -135,10 +164,11 @@ def main():
     ap.add_argument("--scope", default="mois")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--load", action="store_true")
+    ap.add_argument("--recheck", action="store_true", help="v1에서 걸린 쌍을 근거 먼저 쓰는 형식으로 다시 확인")
     ap.add_argument("--limit", type=float, default=3.0)
     args = ap.parse_args()
-    if args.run:
-        run(args.scope, args.limit)
+    if args.run or args.recheck:
+        run(args.scope, args.limit, recheck=args.recheck)
     if args.load:
         load_db()
 
