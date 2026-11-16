@@ -248,16 +248,52 @@ def compare(ref: dict, other: dict, screen: dict | None = None) -> dict:
             "유형 일치": rate(type_same, tp), "필요도 일치": rate(grade_exact, graded), "필요도 한 단계 안": rate(grade_near, graded)}
 
 
+def _records(model: str) -> dict[str, dict]:
+    return {json.loads(l)["id"]: json.loads(l) for l in open(OUT_DIR / f"test_{model}.jsonl", encoding="utf-8")}
+
+
 def report():
     ref = load_results("claude-opus-5-5")
     son = load_results("claude-sonnet-5-5")
     hai = load_results("claude-haiku-5-5")
-    pos = lambda it: it and it["유형"] != "관계없음"  # noqa: E731
+    pos = lambda it: bool(it) and it["유형"] != "관계없음"  # noqa: E731
+    recs = {m: _records(m) for m in PRICE}
+    band = {rid: r["band"] for rid, r in recs["claude-opus-5-5"].items()}
+    rand = {k: v for k, v in ref.items() if band.get(k[0]) == "무작위"}
+    piped = compare(ref, son, screen=hai)
+    upmid = [k for k, r in ref.items() if r.get("필요도") in ("상", "중") and k in hai]
+    dropped = sum(1 for k in upmid if not pos(hai[k]))
+    grades = [k for k in ref if pos(ref[k]) and k in son and pos(son[k]) and k in hai and pos(hai[k])]
     out = {"Haiku 단독 vs Opus": compare(ref, hai), "Sonnet 단독 vs Opus": compare(ref, son),
-           "Haiku 거르기→Sonnet vs Opus": compare(ref, son, screen=hai),
-           "Haiku가 통과시킨 비율(Sonnet으로 갈 몫)": round(sum(1 for v in hai.values() if pos(v)) / max(1, len(hai)), 3)}
-    # Opus가 상·중으로 본 쌍을 Haiku가 걸러 버린 것(가장 아픈 놓침)
-    out["Opus 상·중인데 Haiku가 버린 쌍"] = sum(1 for k, r in ref.items() if r.get("필요도") in ("상", "중") and k in hai and not pos(hai[k]))
+           "Haiku 거르기→Sonnet vs Opus": piped,
+           "Haiku 통과 비율(무작위 표본, Sonnet으로 갈 몫)": round(sum(1 for k in rand if k in hai and pos(hai[k])) / max(1, len(rand)), 3),
+           "Opus가 관계있다 본 비율(무작위 표본)": round(sum(1 for v in rand.values() if pos(v)) / max(1, len(rand)), 3),
+           "Opus 상·중인데 Haiku가 버린 쌍": f"{dropped}/{len(upmid)}"}
+    # 합격 기준(사용자 승인): 하나라도 못 미치면 Haiku 거르기→Sonnet 방식은 쓰지 않는다
+    out["합격 기준"] = {
+        "Opus 상·중을 Haiku가 버리는 비율 5% 이하": (dropped / max(1, len(upmid))) <= 0.05,
+        "거르기→Sonnet 재현율 90% 이상": (piped["재현율"] or 0) >= 0.90,
+        "거르기→Sonnet 정밀도 90% 이상": (piped["정밀도"] or 0) >= 0.90,
+        "필요도 한 단계 안 90% 이상": (piped["필요도 한 단계 안"] or 0) >= 0.90,
+        "필요도 정확히 일치 70% 이상": (piped["필요도 일치"] or 0) >= 0.70,
+    }
+    out["실제 금액"] = {m: round(sum((r["usage"][0] * PRICE[m][0] + r["usage"][1] * PRICE[m][1]) / 1e6 for r in recs[m].values()), 2)
+                     for m in PRICE}
+    # 의견이 갈린 쌍(Opus 판정 vs 거르기→Sonnet 최종): 사람이 원문으로 읽어 어느 쪽이 맞는지 본다
+    diff = []
+    for k, r in ref.items():
+        final = son.get(k) if k in hai and pos(hai[k]) else {"유형": "관계없음", "필요도": "", "근거": ""}
+        if final is None or (pos(r), r.get("필요도")) == (pos(final), final.get("필요도")):
+            continue
+        rec = recs["claude-opus-5-5"][k[0]]
+        cand = rec["cands"][k[1] - 1] if 0 < k[1] <= len(rec["cands"]) else None
+        diff.append({"id": k[0], "후보": k[1], "band": rec["band"], "원": rec["src"], "짝": cand,
+                     "Opus": [r["유형"], r["필요도"], r["근거"]], "Haiku": [hai[k]["유형"], hai[k]["필요도"]] if k in hai else None,
+                     "최종": [final["유형"], final["필요도"], final.get("근거", "")]})
+    out["의견 갈린 쌍 수"] = len(diff)
+    random.seed(5)
+    (OUT_DIR / "test_disagreements.json").write_text(json.dumps(random.sample(diff, min(30, len(diff))), ensure_ascii=False, indent=1),
+                                                     encoding="utf-8")
     (OUT_DIR / "test_report.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
