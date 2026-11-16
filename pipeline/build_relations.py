@@ -146,8 +146,12 @@ def build(docs, stats: Counter, unresolved: Counter):
                         stats["약칭 미정의·대상 미상"] += 1
                     if hit is None:
                         stats["대상 법령 못 찾음"] += 1
-                        note = "대상 미상" if unknown else "조약" if TREATY.search(c["law"]) else "미수록"
-                        if not unknown:
+                        # 추정한 "○○법 시행규칙"이 없으면 추정이 틀렸을 가능성이 커서 미수록이 아니라 대상 미상으로 둔다
+                        guessed = unknown or c.get("inferred")
+                        note = "대상 미상" if guessed else "조약" if TREATY.search(c["law"]) else "미수록"
+                        if guessed and not unknown:
+                            stats["약칭 추정했으나 대상 없음"] += 1
+                        if not guessed:
                             unresolved[c["law"]] += 1
                         if c["level"] == "법령" and note != "조약":
                             continue  # 「○○ 기본계획」 같은 법령 아닌 이름일 수 있어 버린다. 조약은 이름으로 가릴 수 있어 남긴다

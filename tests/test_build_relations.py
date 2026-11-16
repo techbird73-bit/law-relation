@@ -52,6 +52,15 @@ class BuildRelationsTest(unittest.TestCase):
         self.assertEqual((r["dst"], r["dst_key"], r["dst_note"]), (["law", "건축법"], "000300", "약칭 추정"))
         self.assertEqual(stats["약칭 추정으로 연결"], 1)
 
+    def test_inferred_target_missing_is_unknown_not_unlisted(self):
+        # 제1조의 「건축법」으로 "규칙 제6조"를 건축법 시행규칙이라 추정했는데 그런 문서가 없으면 '대상 미상'
+        src = doc("평택시 건축 조례", "이 조례는 「건축법」에서 위임된 사항을 정한다.")
+        src["articles"][1]["본문"] = "규칙 제6조에 따른 서식"
+        rows, stats = run([("ordin", src), ("law", doc("건축법"))])
+        r = [x for x in rows if x["granularity"] == "조문"][0]
+        self.assertEqual((r["dst"], r["dst_note"]), (None, "대상 미상"))
+        self.assertEqual(stats["약칭 추정했으나 대상 없음"], 1)
+
     def test_treaty_and_unlisted_notes(self):
         src = doc("어느 지침", "「아동의 권리에 관한 협약」에 따라, 「국가 정보보안 기본지침」 제3조, 「어느 기본계획」에 따른")
         rows, _ = run([("admrul", src)])
