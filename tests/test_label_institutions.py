@@ -34,6 +34,9 @@ class LabelInstitutionsTest(unittest.TestCase):
         self.assertEqual(good, {"b": "용역대가 고시", "c": "표준화"})
         self.assertEqual(retry, ["a"])
         self.assertEqual(li.parse_labels(items, "깨진 응답")[1], ["a", "b", "c"])
+        # 하나씩 다시 물을 때는 제목을 바꿔 옮겨도 받아들인다
+        one = json.dumps({"라벨": [{"번호": 1, "제목": "송수신 시점", "제도": "전자문서 송수신 시기"}]}, ensure_ascii=False)
+        self.assertEqual(li.parse_labels(items[:1], one, check_title=False), ({"a": "전자문서 송수신 시기"}, []))
 
 
 if __name__ == "__main__":

@@ -46,8 +46,9 @@ def params(text: str) -> dict:
             "messages": [{"role": "user", "content": text}]}
 
 
-def parse_labels(items: list[tuple[str, dict]], text_out: str) -> tuple[dict, list[str]]:
-    """반환: (열쇠 → 제도 이름, 다시 물을 열쇠 목록). 번호가 없거나 제목이 안 맞으면 다시 묻는다."""
+def parse_labels(items: list[tuple[str, dict]], text_out: str, check_title: bool = True) -> tuple[dict, list[str]]:
+    """반환: (열쇠 → 제도 이름, 다시 물을 열쇠 목록). 번호가 없거나 제목이 안 맞으면 다시 묻는다.
+    조문 하나만 물을 때는 번호가 어긋날 수 없어 제목 검사를 하지 않는다(제목을 줄이거나 바꿔 옮긴 것일 뿐)."""
     try:
         out = {it["번호"]: it for it in json.loads(text_out)["라벨"]}
     except (json.JSONDecodeError, KeyError, TypeError):
@@ -55,7 +56,7 @@ def parse_labels(items: list[tuple[str, dict]], text_out: str) -> tuple[dict, li
     good, retry = {}, []
     for n, (key, a) in enumerate(items, 1):
         it = out.get(n)
-        if it and it["제도"].strip() and title_ok(a["title"].strip("()"), it["제목"]):
+        if it and it["제도"].strip() and (not check_title or title_ok(a["title"].strip("()"), it["제목"])):
             good[key] = it["제도"].strip()
         else:
             retry.append(key)
@@ -139,17 +140,39 @@ def collect(source: str, chunks):
             retry += bad
     batch_cost = (tin * PRICE[0] + tout * PRICE[1]) / 1e6 * 0.5
     print(f"배치 결과: 이름 {len(labels):,}, 다시 물을 조문 {len(retry):,}(실패 요청 {failed}), 배치 금액 ${batch_cost:.2f}", flush=True)
-    by_key = {k: a for ch in chunks for k, a in ch}
-    retry_cost = 0.0
-    for key in retry:  # 하나씩 물으면 번호가 어긋날 수 없다
-        resp = c.messages.create(**params(chunk_text([(key, by_key[key])])))
-        retry_cost += (resp.usage.input_tokens * PRICE[0] + resp.usage.output_tokens * PRICE[1]) / 1e6
-        good, _ = parse_labels([(key, by_key[key])], next((x.text for x in resp.content if x.type == "text"), ""))
-        labels.update(good)
-    with open(OUT_DIR / f"{source}_labels.jsonl", "w", encoding="utf-8") as f:
+    path = OUT_DIR / f"{source}_labels.jsonl"
+    done = {"|".join(json.loads(l)["key"]) for l in open(path, encoding="utf-8")} if path.exists() else set()
+    with open(path, "a", encoding="utf-8") as f:  # 배치 결과를 먼저 저장한다(이어서 하기: 이미 있는 열쇠는 건너뜀)
         for key, name in labels.items():
-            f.write(json.dumps({"key": key.split("|"), "제도": name, "prompt": PROMPT_VERSION}, ensure_ascii=False) + "\n")
-    print(f"저장: 이름 {len(labels):,}, 다시 묻기 금액 ${retry_cost:.2f}, 합계 약 ${batch_cost + retry_cost:.2f}", flush=True)
+            if key not in done:
+                f.write(json.dumps({"key": key.split("|"), "제도": name, "prompt": PROMPT_VERSION}, ensure_ascii=False) + "\n")
+                done.add(key)
+    retry_items = [k for k in retry if k not in done]
+    retry_cost = retry_once(c, path, retry_items, {k: a for ch in chunks for k, a in ch})
+    print(f"저장 끝: 이름 {len(done) + 0:,}+다시 물은 것, 다시 묻기 금액 ${retry_cost:.2f}, 합계 약 ${batch_cost + retry_cost:.2f}", flush=True)
+
+
+def retry_once(c, path, keys: list[str], by_key: dict, workers: int = 8) -> float:
+    """조문 하나씩 일반 호출로 다시 묻는다(번호가 어긋날 수 없다). 병렬로 묻고 받는 즉시 파일에 덧붙인다."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    lock, cost, n = threading.Lock(), [0.0], [0]
+
+    def one(key):
+        resp = c.messages.create(**params(chunk_text([(key, by_key[key])])))
+        good, _ = parse_labels([(key, by_key[key])], next((x.text for x in resp.content if x.type == "text"), ""), check_title=False)
+        with lock:
+            cost[0] += (resp.usage.input_tokens * PRICE[0] + resp.usage.output_tokens * PRICE[1]) / 1e6
+            with open(path, "a", encoding="utf-8") as f:
+                for k, name in good.items():
+                    f.write(json.dumps({"key": k.split("|"), "제도": name, "prompt": PROMPT_VERSION}, ensure_ascii=False) + "\n")
+            n[0] += 1
+            if n[0] % 500 == 0:
+                print(f"  다시 묻기 {n[0]:,}/{len(keys):,}, 금액 ${cost[0]:.2f}", flush=True)
+
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(one, keys))
+    return cost[0]
 
 
 def main():
