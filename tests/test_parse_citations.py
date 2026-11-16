@@ -136,6 +136,68 @@ class CitationTest(unittest.TestCase):
         r = refs("「지역요령」 제10조에 따라 「별표 1」의 점검표를 쓴다", aliases)
         self.assertEqual(r, [("지역산업지원사업 공통운영요령", 10, 0, "", "인용", "조문")])
 
+    def test_scoped_alias_follows_nearest_definition(self):
+        # 행정권한의 위임 및 위탁에 관한 규정: 항마다 (이하 이 항에서 "법"이라 한다)로 다른 법을 정의한다(실측)
+        text = ("③ 「약사법」(이하 이 항에서 \"법\"이라 한다) 제31조제1항 및 법 제42조에 따른 권한 "
+                "④ 「농수산물 품질관리법」(이하 이 항에서 \"법\"이라 한다)에 따른 다음 사항 9. 법 제114조제1항제9호에 따른 청문")
+        r = [(c["law"], c["jo"]) for c in pc.extract(text, {}) if c["jo"]]
+        self.assertEqual(r, [("약사법", 31), ("약사법", 42), ("농수산물 품질관리법", 114)])
+
+    def test_double_angle_brackets(self):
+        # 『공공기관의 정보공개에 관한 법률』(이하 “법”이라 한다)(실측: 경산시 정보공개 조례)
+        text = "『공공기관의 정보공개에 관한 법률』(이하 “법”이라 한다)과 이 조례에 따라 공개한다. 다만, 법 제9조 제1항의 비공개 대상정보"
+        aliases = pc.build_aliases("경산시 정보공개 조례", [{"본문": text}], source="ordin")
+        r = [(c["law"], c["jo"]) for c in pc.extract(text, aliases)]
+        self.assertEqual(r, [("공공기관의 정보공개에 관한 법률", None), ("공공기관의 정보공개에 관한 법률", 9)])
+
+    def test_upper_law_from_document_name(self):
+        known = {"공공차관의도입및관리에관한법률", "민사소송법", "공직자윤리법"}.__contains__
+        # 띄어쓰기 없는 옛 시행령 이름
+        self.assertEqual(pc.build_aliases("공공차관의도입및관리에관한법률시행령", [], known, "law")["법"],
+                         "공공차관의도입및관리에관한법률")
+        # 이름이 시행령·시행규칙으로 끝나지 않는 규칙: 민사소송규칙의 "법" = 민사소송법 (추정)
+        a = pc.build_aliases("민사소송규칙", [], known, "law")
+        self.assertEqual(a["법"], "민사소송법")
+        self.assertIn("법", a[pc.INFERRED])
+        self.assertEqual(pc.build_aliases("공직자윤리법의 시행에 관한 국회규칙", [], known, "law")["법"], "공직자윤리법")
+        # 있지도 않은 "○○법"은 만들지 않는다
+        self.assertNotIn("법", pc.build_aliases("건축물의 설비기준 등에 관한 규칙", [], known, "law"))
+
+    def test_statute_bare_law_is_itself(self):
+        # 법률 안의 "법 제55조"는 자기 자신(실측: 병역법)
+        a = pc.build_aliases("병역법", [], None, "law")
+        self.assertEqual(a["법"], "병역법")
+        c = pc.extract("편입되기 전의 신분에 따른 복무기간에서 법 제55조제1항에 따른 군사교육을 받은 기간", a)[0]
+        self.assertEqual((c["law"], c["jo"], c["inferred"]), ("병역법", 55, True))
+
+    def test_upper_law_from_first_article(self):
+        # 조례·행정규칙이 정의 없이 쓰는 "법·영·규칙"은 제1조에서 처음 밝힌 법률과 그 시행령·시행규칙이다(실측: 건축 조례)
+        known = {"건축법"}.__contains__
+        arts = [{"article_key": "000100", "본문": "이 조례는 「건축법」, 같은 법 시행령 및 같은 법 시행규칙에서 위임된 사항을 규정한다."},
+                {"article_key": "000300", "본문": "영 제5조에 따른 위원회 … 법 제11조에 따른 허가 … 규칙 제6조"}]
+        a = pc.build_aliases("평택시 건축 조례", arts, known, "ordin")
+        cs = pc.extract(arts[1]["본문"], a, known)
+        self.assertEqual([(c["law"], c["jo"], c["inferred"]) for c in cs],
+                         [("건축법 시행령", 5, True), ("건축법", 11, True), ("건축법 시행규칙", 6, True)])
+        # 앞에 가리킬 법이 없는 "같은 법 시행령"도 제1조의 법으로
+        c = pc.extract("같은 법 시행령 제26조에 따라 신청서를 낸다.", a, known)[0]
+        self.assertEqual((c["law"], c["inferred"]), ("건축법 시행령", True))
+
+    def test_ordinance_rule_does_not_treat_ordinance_as_law(self):
+        # 조례 시행규칙의 "조례"는 상위 조례, "법"은 제1조의 법률이다(이름의 조례를 "법"으로 읽으면 틀린다)
+        known = {"하수도법"}.__contains__
+        arts = [{"article_key": "000100", "본문": "이 규칙은 「하수도법」 및 「홍성군 하수도 사용 조례」에서 위임된 사항을 규정한다."}]
+        a = pc.build_aliases("홍성군 하수도 사용 조례 시행규칙", arts, known, "ordin")
+        self.assertEqual((a["조례"], a["법"]), ("홍성군 하수도 사용 조례", "하수도법"))
+
+    def test_explicit_definition_beats_inference(self):
+        known = {"건축법", "주차장법"}.__contains__
+        arts = [{"article_key": "000100", "본문": "이 조례는 「건축법」에서 위임된 사항을 규정한다."},
+                {"article_key": "000200", "본문": "「주차장법」(이하 “법”이라 한다) 제19조에 따른 부설주차장"}]
+        a = pc.build_aliases("어느 주차장 조례", arts, known, "ordin")
+        self.assertEqual(a["법"], "주차장법")
+        self.assertNotIn("법", a[pc.INFERRED])
+
 
 if __name__ == "__main__":
     unittest.main()

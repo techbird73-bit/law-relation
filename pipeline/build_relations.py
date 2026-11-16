@@ -126,7 +126,7 @@ def build(docs, stats: Counter, unresolved: Counter):
         law = d["law"]
         if law.get("현행여부") == "N":
             continue
-        aliases = pc.build_aliases(law["법령명"], d["articles"], known)
+        aliases = pc.build_aliases(law["법령명"], d["articles"], known, source)
         self_ref = (source, law["MST"])
         for a in d["articles"]:
             for c in pc.extract(a["본문"], aliases, known):
@@ -155,6 +155,9 @@ def build(docs, stats: Counter, unresolved: Counter):
                         dst = None
                     else:
                         dst = (hit[0], hit[1]["law"]["MST"])
+                        if c.get("inferred"):
+                            note = "약칭 추정"  # 정의 없는 "법·영"을 문서 이름·제1조로 추정해 이었다
+                            stats["약칭 추정으로 연결"] += 1
                 scope = "내부" if dst == self_ref else "외부"
                 base = {"src": [source, law["MST"], a["article_key"]], "type": c["type"], "scope": scope,
                         "granularity": c["level"], "mutatis": c["mutatis"], "src_part": src_part(a, c["start"]),

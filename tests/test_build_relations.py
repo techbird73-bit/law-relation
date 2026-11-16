@@ -43,6 +43,15 @@ class BuildRelationsTest(unittest.TestCase):
         self.assertEqual(rows[0]["dst"], ["ordin", "청주시 수도급수 조례"])
         self.assertEqual(stats["이름 보완: 같은 지자체 줄인 이름"], 1)
 
+    def test_inferred_upper_law_is_marked(self):
+        # 조례 제1조에서 밝힌 「건축법」으로 정의 없는 "법 제3조"를 잇고 '약칭 추정'으로 표시한다
+        src = doc("평택시 건축 조례", "이 조례는 「건축법」에서 위임된 사항을 정한다.")
+        src["articles"][1]["본문"] = "법 제3조에 따른 허가"
+        rows, stats = run([("ordin", src), ("law", doc("건축법"))])
+        r = [x for x in rows if x["granularity"] == "조문"][0]
+        self.assertEqual((r["dst"], r["dst_key"], r["dst_note"]), (["law", "건축법"], "000300", "약칭 추정"))
+        self.assertEqual(stats["약칭 추정으로 연결"], 1)
+
     def test_treaty_and_unlisted_notes(self):
         src = doc("어느 지침", "「아동의 권리에 관한 협약」에 따라, 「국가 정보보안 기본지침」 제3조, 「어느 기본계획」에 따른")
         rows, _ = run([("admrul", src)])

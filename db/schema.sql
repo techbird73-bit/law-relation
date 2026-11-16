@@ -88,7 +88,8 @@ create table relations (
   scope           text,                      -- 내부(같은 법령) / 외부
   granularity     text,                      -- 조문 / 법령
   mutatis         boolean not null default false,  -- 준용 문장 안의 인용
-  dst_note        text                       -- 대상을 못 찾은 까닭: 조약 / 미수록(수집한 현행 법령·규칙·조례에 없음) / 대상 미상
+  dst_note        text                       -- 못 찾은 까닭: 조약 / 미수록(수집한 현행 법령·규칙·조례에 없음) / 대상 미상
+                                             -- 찾았지만 추정한 연결: 약칭 추정(정의 없는 "법·영"을 문서 이름·제1조로 추정)
 );
 create index on relations (src_article_id);
 create index on relations (dst_article_id);
