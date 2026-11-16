@@ -110,6 +110,32 @@ class CitationTest(unittest.TestCase):
         r = refs("「건축법」 제11조 및 같은 법 시행령 제8조에 따른")
         self.assertEqual([x[:2] for x in r], [("건축법", 11), ("건축법 시행령", 8)])
 
+    def test_same_law_sub_after_sub_uses_base_law(self):
+        # 「장애인복지법」 제32조, 같은 법 시행령 제2조제1항 및 같은 법 시행규칙 제3조 — "같은 법"은 법률이다(실측: 가평군 군세 감면 조례)
+        laws = [c["law"] for c in pc.extract("「장애인복지법」제32조, 같은 법 시행령 제2조제1항 및 같은 법 시행규칙 제3조부터 제7조까지에 따라", {})]
+        self.assertEqual(laws, ["장애인복지법", "장애인복지법 시행령", "장애인복지법 시행규칙"])
+        laws = [c["law"] for c in pc.extract("「지방계약법」 제3항과 같은 법 시행령 제109조에 따라 … 같은 법 시행령 제59조에 따라", {})]
+        self.assertEqual(laws, ["지방계약법", "지방계약법 시행령", "지방계약법 시행령"])
+        laws = [c["law"] for c in pc.extract("「약사법 시행령」 제3조 및 같은 법 제5조", {})]
+        self.assertEqual(laws, ["약사법 시행령", "약사법"])
+
+    def test_same_law_in_brackets(self):
+        # 「같은 법 시행령」(이하 "영"이라 한다) 제2조, 「동법 시행령」이 정하는 바 (실측: 행정규칙)
+        r = refs("「공항소음방지법」(이하 \"법\"이라 한다) 제5조, 「같은 법 시행령」(이하 \"영\"이라 한다) 제2조 제3항")
+        self.assertEqual([x[0] for x in r], ["공항소음방지법", "공항소음방지법 시행령"])
+        r = refs("「국가연구개발혁신법」 및 「동법 시행령」이 정하는 바를 따른다")
+        self.assertEqual([(x[0], x[5]) for x in r], [("국가연구개발혁신법", "법령"), ("국가연구개발혁신법 시행령", "법령")])
+        r = refs("「항공사업법」 제2조제8호 및 「같은 법」 제2조제16호")
+        self.assertEqual([x[0] for x in r], ["항공사업법", "항공사업법"])
+
+    def test_bracketed_alias_and_appendix(self):
+        # (이하 "「지역요령」"이라 한다)처럼 약칭에 낫표를 씌운 경우, 「별표 1」은 법령이 아니다
+        arts = [{"본문": "「지역산업지원사업 공통운영요령」(이하 \"「지역요령」\"이라 한다) 제54조에 의한"}]
+        aliases = pc.build_aliases("평가관리지침", arts)
+        self.assertEqual(aliases.get("지역요령"), "지역산업지원사업 공통운영요령")
+        r = refs("「지역요령」 제10조에 따라 「별표 1」의 점검표를 쓴다", aliases)
+        self.assertEqual(r, [("지역산업지원사업 공통운영요령", 10, 0, "", "인용", "조문")])
+
 
 if __name__ == "__main__":
     unittest.main()

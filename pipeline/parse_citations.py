@@ -20,7 +20,7 @@ RANGE_GAP = re.compile(r"부터\s*$|내지\s*$|~\s*$")
 # "같은 법", 옛 표기 "동법"(실측: 행정규칙·조례)
 PAREN_TAIL = r"\s*(?:\([^()]{0,40}\))?\s*$"  # "같은 법 시행령(이하 “영”이라 한다) 제23조"
 SAME_LAW = re.compile(r"(?:같은\s*|(?<![가-힣])동\s*)(법률|법|영|규칙|조례|고시|훈령|예규|시행령|시행규칙)" + PAREN_TAIL)
-SAME_LAW_SUB = re.compile(r"(?:같은\s*|(?<![가-힣])동\s*)법\s*시행(령|규칙)" + PAREN_TAIL)
+SAME_LAW_SUB = re.compile(r"(?:같은\s*|(?<![가-힣])동\s*)법(?:률)?\s*시행(령|규칙)" + PAREN_TAIL)  # 옛 표기 "동법률시행령"
 # 약칭을 정의하지 않고 쓴 "법 제56조"(실측: 형사소송규칙의 "법" = 형사소송법). 내부로 단정하지 않고 대상 미상으로 둔다.
 BARE_ALIAS = re.compile(r"(?<![가-힣A-Za-z0-9])(법|영|규칙|조례|시행령|시행규칙)\s*$")
 UNKNOWN = "?"  # 대상 미상 표시. build_relations에서 '대상 확인 필요'로 남는다
@@ -29,6 +29,10 @@ ADDENDUM_REF = re.compile(r"부\s*칙\s*$")  # "…일부개정법률 부칙 제
 # 「」 없이 쓴 법령 이름의 끝말. 실제로 있는 이름인지는 known()으로 확인한다.
 LAWLIKE_END = re.compile(r"(법|법률|령|규칙|규정|조례|고시|훈령|예규|지침|요령|기준)$")
 ALIAS_ANY = re.compile(r"\(\s*이하\s*[“\"'‘]\s*([^”\"'’]{1,12}?)\s*[”\"'’]\s*(?:이)?라\s*한다\s*\)")
+SUB_SUFFIX = re.compile(r"\s*시행(?:령|규칙)$")
+# 낫표 안에 쓴 "같은 법": 「같은 법 시행령」, 「동법 시행령」, 「같은 법」(실측: 행정규칙)
+SAME_BRACKET = re.compile(r"^(?:같은\s*|동\s*)(?:법률|법)\s*(?:시행(령|규칙))?$")
+APPENDIX = re.compile(r"^별[표지]")  # 「별표 1」, 「별지 서식」은 법령이 아니다
 THIS_LAW = re.compile(r"이\s*(법|영|규칙|조례|고시|훈령|예규|규정|지침)\s*$")
 EXCEPTION_AFTER = re.compile(r"^(?:\s*(?:의\s*규정|본문|단서|각\s*호\s*외의\s*부분|전단|후단))?\s*에도\s*불구하고")
 SPECIAL_AFTER = re.compile(r"^(?:\s*의\s*규정)?\s*에\s*(?:대한|관한)\s*특례")
@@ -72,8 +76,27 @@ def build_aliases(name: str, articles: list[dict], known=None) -> dict[str, str]
             br = re.search(r"「([^」]+)」\s*$", before)
             target = br.group(1).strip() if br else bare_law(before, known)
             if target:
-                aliases[m.group(1).strip()] = target
+                aliases[m.group(1).strip().strip("「」")] = target  # (이하 "「지역요령」"이라 한다)
     return aliases
+
+
+def _base(law: str) -> str:
+    """"같은 법"이 가리키는 법률: 바로 앞이 「○○법 시행령」이어도 "같은 법 시행규칙"은 ○○법 시행규칙이다(실측)."""
+    return SUB_SUFFIX.sub("", law)
+
+
+def _same_sub(last_law: str | None, which: str | None, unknown: str) -> str:
+    if not last_law:
+        return UNKNOWN + unknown
+    return _base(last_law) + {"령": " 시행령", "규칙": " 시행규칙"}.get(which, "")
+
+
+def _bracket_name(name: str, last_law: str | None, aliases: dict[str, str]) -> str:
+    """낫표 안 이름을 실제 법령 이름으로. 「같은 법 시행령」은 앞 법령으로, 정의한 약칭(「지역요령」)은 원래 이름으로."""
+    m = SAME_BRACKET.match(name)
+    if m:
+        return _same_sub(last_law, m.group(1), name)
+    return aliases.get(name, name)
 
 
 def _part(s: str) -> str:
@@ -121,13 +144,17 @@ def extract(text: str, aliases: dict[str, str], known=None) -> list[dict]:
 
     for pos, kind, m in tokens:
         if kind == "law":
+            if APPENDIX.match(m.group(1).strip()):
+                continue
             close_chain(prev_end)
-            last_law = m.group(1).strip()
+            name = _bracket_name(m.group(1).strip(), last_law, aliases)
+            if not name.startswith(UNKNOWN):
+                last_law = name
             # 「X」(이하 "법"이라 한다) 제2조처럼 괄호를 사이에 두고 조가 올 수 있다.
             follows = re.match(r"\s*(?:\([^()]{0,40}\))?\s*(?:시행(?:령|규칙)\s*)?제\s*\d+\s*조", text[m.end():])
             if not follows:
                 # 법령 단위 인용: 「방송법」에 따른
-                c = {"law": last_law, "jo": None, "branch": 0, "part": "", "range_to": None, "type": "인용",
+                c = {"law": name, "jo": None, "branch": 0, "part": "", "range_to": None, "type": "인용",
                      "mutatis": False, "level": "법령", "start": pos, "text": m.group(0)}
                 out.append(c)
                 chain.append(c)
@@ -162,14 +189,15 @@ def extract(text: str, aliases: dict[str, str], known=None) -> list[dict]:
             law = sub.group(1).strip() + (" 시행령" if sub.group(2) == "령" else " 시행규칙")
         elif law_m:
             close_chain(prev_end)
-            law = law_m.group(1).strip()
+            law = _bracket_name(law_m.group(1).strip(), last_law, aliases)
         elif SAME_LAW_SUB.search(before):
             close_chain(prev_end)
-            law = (last_law + (" 시행령" if SAME_LAW_SUB.search(before).group(1) == "령" else " 시행규칙")
-                   if last_law else UNKNOWN + "같은 법 시행령")
+            law = _same_sub(last_law, "령" if SAME_LAW_SUB.search(before).group(1) == "령" else "규칙", "같은 법 시행령")
         elif SAME_LAW.search(before):
             close_chain(prev_end)
-            law = last_law or UNKNOWN + "같은 법"
+            which = SAME_LAW.search(before).group(1)
+            law = (_same_sub(last_law, None, "같은 법") if which in ("법", "법률")
+                   else last_law or UNKNOWN + "같은 법")
         elif THIS_LAW.search(before):
             close_chain(prev_end)
             law = SELF
