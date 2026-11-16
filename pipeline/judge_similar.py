@@ -33,6 +33,29 @@ INSTRUCTIONS = """당신은 법제처 법령 심사관입니다. 기준 조문 �
 - 관계없음이면 필요도와 근거를 빈 문자열로 둔다.
 - 후보마다 하나씩 판정한다."""
 
+# v2(2026-11-16): v1은 세 모델 모두 흔한 행정 조항을 상·중으로 올려 상·중 정밀도가 17~28%였다(블라인드 40쌍).
+# 상·중을 "한쪽만 고치면 실제로 문제가 생기는 경우"로 좁히고, 하로 볼 흔한 조항을 유형으로 적는다.
+# 예시는 시험 표본에 든 쌍을 쓰지 않는다(정답 유출 방지).
+INSTRUCTIONS_V2 = """당신은 법제처 법령 심사관입니다. 기준 조문 하나와 후보 조문 여러 개를 받아, 기준 조문을 개정할 때 각 후보 조문을 함께 고칠지 검토해야 하는지 판정합니다. 대부분의 후보는 함께 고칠 필요가 없습니다. 확신이 없으면 낮은 쪽으로 판정합니다.
+
+## 유형
+- 유사제도: 서로 인용하지 않지만 같은 제도(요건·절차·효과)를 정한 조문.
+- 유사규정: 양벌규정, 벌칙 적용 시 공무원 의제, 권한의 위임·위탁, 비밀누설 금지처럼 여러 법령에 거의 같은 꼴로 들어가는 일반 조항끼리.
+- 관계없음: 낱말이나 조항 형식이 비슷할 뿐 제도가 다르거나, 함께 검토할 이유가 없다.
+
+## 필요도(유사제도·유사규정만)
+- 상: 같은 대상·같은 행위를 두 조문이 함께 규율하거나 한쪽이 다른 쪽 기준을 전제로 한다. 한쪽만 고치면 모순·중복 의무·적용 공백이 생긴다.
+- 중: 같은 정책 결정(요건·기한·금액·자격·절차의 구체적 내용)을 대상만 달리 정했다. 한쪽의 기준을 바꾸면 다른 쪽도 맞추지 않을 때 형평 문제가 실제로 생긴다. 예: 식품 영업과 공중위생 영업의 청문 대상 처분, 내국인 주민등록과 외국인 등록의 신고 기한.
+- 하: 같은 종류의 조항이지만 각 법의 목적에 따라 따로 정해도 문제가 없다. 다음 같은 흔한 조항끼리는 내용이 비슷해도 하로 본다.
+  출연금·보조금·경비 지원 근거, 위원회·자문위원회 구성과 운영, 전문기관·지원기관 지정과 지정신청 서식, 종합계획·기본계획·시행계획 수립, 계획의 경미한 변경, 실태조사·통계, 자료 제출·협조 요청, 등록증·명의 대여 금지, 영업 양도·양수 신고, 등록사항 변경신고 서식, 지정·고시 절차, 재지정 준용, 국제협력, 시범사업, 연구개발·기반시설 지원, 기관장·보조기관 등 직제, 서식·도형 위임.
+- 유사규정은 기본 하.
+
+## 규칙
+- 근거는 두 조문에서 무엇이 같고 무엇이 다른지 40자 안으로 쓴다. 조문에 없는 내용을 지어내지 않는다.
+- 관계없음이면 필요도와 근거를 빈 문자열로 둔다.
+- 후보마다 하나씩 판정한다."""
+PROMPTS = {"v1": ("similar-v1", INSTRUCTIONS), "v2": ("similar-v2", INSTRUCTIONS_V2)}
+
 SCHEMA = {
     "type": "object",
     "properties": {"판정": {"type": "array", "items": {
@@ -46,9 +69,14 @@ SCHEMA = {
 }
 
 
-def request_params(model: str, user_text: str) -> dict:
+def out_path(model: str, prompt: str = "v1"):
+    """시험 결과 파일. v1은 처음 파일 이름 그대로, 다른 지침은 이름 뒤에 버전을 붙인다."""
+    return OUT_DIR / (f"test_{model}.jsonl" if prompt == "v1" else f"test_{model}_{prompt}.jsonl")
+
+
+def request_params(model: str, user_text: str, prompt: str = "v1") -> dict:
     """모델별 설정. 거르기·최종(Haiku·Sonnet)은 생각을 끄고, Opus 5.5는 생각을 끌 수 없어 effort만 낮춘다."""
-    p = {"model": model, "max_tokens": 4000, "system": INSTRUCTIONS,
+    p = {"model": model, "max_tokens": 4000, "system": PROMPTS[prompt][1],
          "messages": [{"role": "user", "content": user_text}],
          "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}}}
     if model == "claude-haiku-5-5":
@@ -133,10 +161,10 @@ class Budget:
             return self.spent
 
 
-def judge_one(client, model: str, text: str):
+def judge_one(client, model: str, text: str, prompt: str = "v1"):
     """한 요청 판정. 반환: (판정 목록, usage, 실제 답한 모델, 거절 여부)."""
     import anthropic
-    params = request_params(model, text)
+    params = request_params(model, text, prompt)
     if model in ("claude-opus-5-5", "claude-sonnet-5-5"):
         # 거절 시 서버가 다른 모델로 다시 돌린다(Claude API 권장 기본값). 시험 비교에서는 다른 모델이 답한 것은 뺀다
         resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params)
@@ -152,7 +180,8 @@ def judge_one(client, model: str, text: str):
     return items, resp.usage, resp.model, False
 
 
-def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_run: bool, union: bool = False):
+def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_run: bool, union: bool = False,
+             prompt: str = "v1"):
     import anthropic
     client = anthropic.Anthropic(api_key=lawapi.env("ANTHROPIC_API_KEY"))
     reqs = sample_union(n_sources) if union else sample_requests(n_sources)
@@ -170,7 +199,7 @@ def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_
         # 무료 토큰 세기로 입력 토큰을 재고 출력은 후보당 45토큰(+Opus 생각 150)으로 어림한다
         total = 0.0
         for model in models:
-            tin = sum(client.messages.count_tokens(model=model, system=INSTRUCTIONS,
+            tin = sum(client.messages.count_tokens(model=model, system=PROMPTS[prompt][1],
                                                    messages=[{"role": "user", "content": t}]).input_tokens for _, _, t in jobs)
             tout = n_pairs * 45 + (len(jobs) * 150 if model == "claude-opus-5-5" else 0)
             cost = (tin * PRICE[model][0] + tout * PRICE[model][1]) / 1e6
@@ -181,7 +210,7 @@ def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     budget = Budget(limit)
     for model in models:
-        path = OUT_DIR / f"test_{model}.jsonl"
+        path = out_path(model, prompt)
         done = {json.loads(l)["id"] for l in open(path, encoding="utf-8")} if path.exists() else set()
         lock = threading.Lock()
 
@@ -189,12 +218,12 @@ def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_
             jid, r, text = job
             if jid in done or budget.spent >= budget.limit:
                 return
-            items, usage, served, refused = judge_one(client, model, text)
+            items, usage, served, refused = judge_one(client, model, text, prompt)
             spent = budget.add(model, usage)
             rec = {"id": jid, "model": model, "served": served, "refused": refused, "band": r["band"],
                    "src": r["src"][:3], "cands": [c[1:4] + [c[0]] for c in r["cands"]], "판정": items,
                    "출처": r.get("출처"), "이름유사도": r.get("이름"),
-                   "usage": [usage.input_tokens, usage.output_tokens], "prompt": PROMPT_VERSION}
+                   "usage": [usage.input_tokens, usage.output_tokens], "prompt": PROMPTS[prompt][0]}
             with lock, open(path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             if spent >= budget.limit:
@@ -205,10 +234,10 @@ def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_
         print(f"{model} 끝, 누적 ${budget.spent:.2f}", flush=True)
 
 
-def load_results(model: str) -> dict[tuple, dict]:
+def load_results(model: str, prompt: str = "v1") -> dict[tuple, dict]:
     """(요청 id, 후보 번호) → 판정. 다른 모델이 대신 답했거나 거절한 요청은 뺀다."""
     out = {}
-    path = OUT_DIR / f"test_{model}.jsonl"
+    path = out_path(model, prompt)
     for line in open(path, encoding="utf-8"):
         r = json.loads(line)
         if r["refused"] or not r["served"].startswith(model):
@@ -248,8 +277,8 @@ def compare(ref: dict, other: dict, screen: dict | None = None) -> dict:
             "유형 일치": rate(type_same, tp), "필요도 일치": rate(grade_exact, graded), "필요도 한 단계 안": rate(grade_near, graded)}
 
 
-def _records(model: str) -> dict[str, dict]:
-    return {json.loads(l)["id"]: json.loads(l) for l in open(OUT_DIR / f"test_{model}.jsonl", encoding="utf-8")}
+def _records(model: str, prompt: str = "v1") -> dict[str, dict]:
+    return {json.loads(l)["id"]: json.loads(l) for l in open(out_path(model, prompt), encoding="utf-8")}
 
 
 def report():
@@ -308,11 +337,12 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--models", default="claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5")
     ap.add_argument("--union", action="store_true", help="합집합 후보에서 무작위 표본 + 카드 원 조문")
+    ap.add_argument("--prompt", default="v1", choices=sorted(PROMPTS), help="판정 지침 버전")
     args = ap.parse_args()
     if args.report:
         report()
     elif args.test:
-        run_test(args.models.split(","), args.sources, args.limit, args.workers, args.dry_run, args.union)
+        run_test(args.models.split(","), args.sources, args.limit, args.workers, args.dry_run, args.union, args.prompt)
 
 
 if __name__ == "__main__":

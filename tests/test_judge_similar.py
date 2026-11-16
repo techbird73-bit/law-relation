@@ -21,6 +21,12 @@ class JudgeSimilarTest(unittest.TestCase):
         self.assertNotIn("thinking", o)  # Opus 5.5는 생각을 끌 수 없다
         self.assertEqual(o["output_config"]["format"]["type"], "json_schema")
         self.assertEqual(o["output_config"]["effort"], "low")
+        # v2 지침: 흔한 조항을 하로 보도록 적었고, 시험 표본 쌍을 예시로 쓰지 않는다
+        v2 = js.request_params("claude-haiku-5-5", "x", "v2")["system"]
+        self.assertIn("출연금", v2)
+        for leaked in ("나무의사", "수의사", "고엽제", "재향군인회", "지뢰", "디지털융합의약품"):
+            self.assertNotIn(leaked, v2)
+        self.assertTrue(str(js.out_path("claude-haiku-5-5", "v2")).endswith("test_claude-haiku-5-5_v2.jsonl"))
 
     def test_user_text(self):
         a = {"law": "식품위생법", "jo": "제81조", "title": "(청문)", "text": "영업허가 취소 시 청문"}
