@@ -149,12 +149,11 @@ def load_db():
         n = conn.execute("update relations set necessity = '하', rationale = %s || coalesce(rationale, '') "
                          "where judge_key = any(%s) and coalesce(rationale, '') not like %s",
                          (TAG, on, TAG + "%")).rowcount
-        back = 0
-        with conn.cursor() as cur:
-            for nec, k in off:
-                cur.execute("update relations set necessity = %s, rationale = substr(rationale, %s) "
-                            "where judge_key = %s and rationale like %s", (nec, len(TAG) + 1, k, TAG + "%"))
-                back += cur.rowcount
+        # judge_key에 색인이 없어 한 행씩 고치면 행마다 표 전체를 훑는다. 배열로 묶어 한 번에 고친다
+        back = conn.execute("update relations r set necessity = o.nec, rationale = substr(r.rationale, %s) "
+                            "from unnest(%s::text[], %s::text[]) as o(nec, k) "
+                            "where r.judge_key = o.k and r.rationale like %s",
+                            (len(TAG) + 1, [x[0] for x in off], [x[1] for x in off], TAG + "%")).rowcount
         conn.commit()
     print(f"필요도 '하'로 내림: {n:,}행, 원래대로 되돌림: {back:,}행", flush=True)
 
