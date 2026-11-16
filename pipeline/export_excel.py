@@ -11,7 +11,8 @@ OUT_DIR = lawapi.PROJECT_ROOT / "data" / "exports"
 SUB = re.compile(r"\s*시행(령|규칙)$")
 SHEET_BAD = re.compile(r"[\[\]:*?/\\]")
 # 같은 조문 안에서 보이는 순서. 개정할 때 깨지기 쉬운 쪽(나를 가리키는 조문)을 먼저 둔다.
-TYPE_ORDER = ["피인용", "내부 피인용", "특례", "위임", "상위 위임", "인용", "내부 인용", "특례(예외를 둠)", "동반개정이력"]
+TYPE_ORDER = ["피인용", "내부 피인용", "특례", "위임", "상위 위임", "인용", "내부 인용", "특례(예외를 둠)",
+              "유사제도(상)", "유사제도(중)", "유사규정(상)", "유사규정(중)", "동반개정이력", "유사제도(하)", "유사규정(하)"]
 
 
 def jo_label(jo: int | None, branch: int, article_key: str = "", is_addendum: bool = False) -> str:
@@ -24,12 +25,14 @@ def jo_label(jo: int | None, branch: int, article_key: str = "", is_addendum: bo
     return f"제{jo}조" + (f"의{branch}" if branch else "")
 
 
-def relation_label(rtype: str, scope: str, incoming: bool) -> str:
+def relation_label(rtype: str, scope: str, incoming: bool, necessity: str | None = None) -> str:
     """관계 한 줄의 연관유형. incoming은 이 조문이 대상(dst)인 관계."""
     if rtype == "위임":
         return "상위 위임" if incoming else "위임"
     if rtype == "특례":
         return "특례" if incoming else "특례(예외를 둠)"  # 카드의 특례는 다른 법이 이 조문의 예외를 둔 관계
+    if rtype in ("유사제도", "유사규정"):
+        return f"{rtype}({necessity})" if necessity else rtype  # LLM 판정, 필요도 상·중·하를 함께 보인다
     if rtype == "동반개정이력":
         return "동반개정이력"  # 부칙 '다른 법률의 개정': 한쪽 개정 때 다른 쪽 조문을 함께 고쳤다
     base = "피인용" if incoming else "인용"
@@ -77,7 +80,7 @@ def _merge_same_target(rels: list[dict]) -> list[tuple]:
         else:
             target = (r["o_name"], r["o_jo"], r["o_branch"], r.get("o_key") or "", r["note"] == "약칭 추정")
         g = groups.setdefault(key + target, {"key": key, "r": r, "types": set(), "parts": []})
-        g["types"].add(relation_label(r["type"], r["scope"], r["incoming"]))
+        g["types"].add(relation_label(r["type"], r["scope"], r["incoming"], r.get("necessity")))
         if r["o_part"] and r["o_part"] not in g["parts"]:
             g["parts"].append(r["o_part"])
     rows = []
@@ -149,7 +152,7 @@ def _merge(ws, first: int, last: int, row, fmt):
 
 
 REL_SQL = """
-select a.article_key, a.jo_no, a.jo_branch, a.title, a.is_addendum, r.type, r.scope, r.dst_text, r.dst_note,
+select a.article_key, a.jo_no, a.jo_branch, a.title, a.is_addendum, r.type, r.scope, r.dst_text, r.dst_note, r.necessity,
        {incoming} as incoming, ol.name, ol.source, ol.authority, oa.jo_no, oa.jo_branch, {o_part}, oa.article_key
 from relations r
 join articles a on a.id = r.{mine}
@@ -168,14 +171,14 @@ def fetch_relations(conn, law_ids: list[int]) -> list[dict]:
                             other_law="oa.law_id", o_part="r.src_part", extra="")
     # 법령 단위로 이 법령을 가리키는 관계(「건축법」에 따른, 위임자치법규 등)는 맨 위 '법령 전체' 묶음에 둔다
     whole_sql = """
-select '' as article_key, null::int, 0, '', false, r.type, r.scope, r.dst_text, r.dst_note, true,
+select '' as article_key, null::int, 0, '', false, r.type, r.scope, r.dst_text, r.dst_note, r.necessity, true,
        ol.name, ol.source, ol.authority, oa.jo_no, oa.jo_branch, r.src_part, oa.article_key
 from relations r
 join articles oa on oa.id = r.src_article_id
 join laws ol on ol.id = oa.law_id
 where r.dst_law_id = any(%s) and r.dst_article_id is null and oa.law_id <> all(%s)
 """
-    cols = ("article_key", "jo", "branch", "title", "is_addendum", "type", "scope", "dst_text", "note", "incoming",
+    cols = ("article_key", "jo", "branch", "title", "is_addendum", "type", "scope", "dst_text", "note", "necessity", "incoming",
             "o_name", "o_source", "o_authority", "o_jo", "o_branch", "o_part", "o_key")
     rows = []
     for sql in (out_sql, in_sql):
