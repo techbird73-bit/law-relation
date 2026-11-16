@@ -19,6 +19,11 @@ class ParseSearchTest(unittest.TestCase):
         self.assertEqual(items[1]["법령구분명"], "대통령령")
         self.assertEqual(lawapi.body_params("law", items[0]), {"target": "law", "MST": "270000"})
 
+    def test_delegated_uses_law_id(self):
+        item = {"법령ID": "001655", "법령일련번호": "268555"}
+        self.assertEqual(lawapi.body_params("delegated", item), {"target": "lsDelegated", "ID": "001655"})
+        self.assertEqual(lawapi.version_keys("delegated", item), ("001655", "268555"))
+
     def test_ordin_list_uses_law_tag(self):
         xml = """<OrdinSearch><totalCnt>150000</totalCnt>
         <law id="1"><자치법규일련번호>1589887</자치법규일련번호><자치법규명>서울특별시 조례</자치법규명></law>

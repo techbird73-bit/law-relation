@@ -13,7 +13,9 @@ from pathlib import Path
 import lawapi
 from storage import make_storage
 
-SOURCES = {"law": "법령", "admrul": "행정규칙", "ordin": "자치법규"}
+SOURCES = {"law": "법령", "admrul": "행정규칙", "ordin": "자치법규", "delegated": "위임법령"}
+# 위임법령은 따로 목록이 없어 법령 목록을 그대로 쓴다.
+LIST_SOURCE = {"delegated": "law"}
 STATE_DIR = lawapi.PROJECT_ROOT / "data" / "state"
 OC_PATTERN = re.compile(r"OC=[^&\"'<>\s]*")
 
@@ -155,7 +157,8 @@ def collect_bodies(source, items, storage, fetch_body, workers=1, deadline=None,
 
 def main():
     ap = argparse.ArgumentParser(description="법제처 원본 수집기")
-    ap.add_argument("--sources", default="law,admrul,ordin", help="쉼표로 구분: law, admrul, ordin")
+    ap.add_argument("--sources", default="law,admrul,ordin", help="쉼표로 구분: law, admrul, ordin, delegated")
+    ap.add_argument("--list-date", default="", help="이 날짜(YYYYMMDD)의 목록 스냅숏을 쓴다. 비우면 오늘")
     ap.add_argument("--phase", choices=["all", "list", "bodies"], default="all")
     ap.add_argument("--workers", type=int, default=1, help="동시 요청 수. 법제처 차단 위험이 있어 작게 유지")
     ap.add_argument("--max-minutes", type=float, default=0, help="이 시간이 지나면 멈춤 (0은 제한 없음)")
@@ -174,7 +177,7 @@ def main():
     oc = lawapi.load_oc()
     storage = make_storage(args.storage)
     print(f"저장소: {storage.name}")
-    today = date.today().strftime("%Y%m%d")
+    today = args.list_date or date.today().strftime("%Y%m%d")
     deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
 
     def fetch_page(source, page):
@@ -186,7 +189,7 @@ def main():
     for source in args.sources.split(","):
         label = SOURCES[source]
         print(f"[{label}] 목록 수집")
-        items = collect_list(source, storage, fetch_page, today)
+        items = collect_list(LIST_SOURCE.get(source, source), storage, fetch_page, today)
         print(f"[{label}] 목록 {len(items):,}건")
         if args.phase == "list":
             continue

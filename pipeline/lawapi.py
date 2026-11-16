@@ -92,7 +92,7 @@ def pick(item: dict, *keys: str) -> str:
 
 def version_keys(target: str, item: dict) -> tuple[str, str]:
     """(버전이 바뀌어도 유지되는 ID, 버전 일련번호)"""
-    if target == "law":
+    if target in ("law", "delegated"):
         return pick(item, "법령ID"), pick(item, "법령일련번호", "MST")
     if target == "admrul":
         return pick(item, "행정규칙ID"), pick(item, "행정규칙일련번호")
@@ -102,6 +102,9 @@ def version_keys(target: str, item: dict) -> tuple[str, str]:
 def body_params(target: str, item: dict) -> dict:
     if target == "law":
         return {"target": "law", "MST": pick(item, "법령일련번호", "MST")}
+    if target == "delegated":
+        # 위임법령 조회는 법령ID로 묻고, 그 법령의 현행 버전 기준으로 답한다.
+        return {"target": "lsDelegated", "ID": pick(item, "법령ID")}
     if target == "admrul":
         return {"target": "admrul", "ID": pick(item, "행정규칙일련번호", "행정규칙ID")}
     return {"target": "ordin", "MST": pick(item, "자치법규일련번호", "MST")}

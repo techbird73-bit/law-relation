@@ -134,7 +134,8 @@ def build(docs, stats: Counter, unresolved: Counter):
                     yield dict(base, dst=list(dst), dst_key=k if found else None)
 
 
-def load(rows_path, sources: list[str]):
+def load(rows_path, sources: list[str], method: str = "규칙", types: tuple[str, ...] = ("인용", "특례")):
+    """rows_path의 관계를 넣는다. 같은 방법·유형의 기존 행은 먼저 지운다."""
     import psycopg
     with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
         conn.execute("alter table relations add column if not exists dst_law_id bigint references laws(id) on delete cascade")
@@ -145,7 +146,7 @@ def load(rows_path, sources: list[str]):
         art_ids = {(l, k): i for i, l, k in conn.execute(
             "select a.id, a.law_id, a.article_key from articles a join laws l on l.id = a.law_id "
             "where l.source = any(%s)", (sources,)).fetchall()}
-        conn.execute("delete from relations where method = '규칙' and type in ('인용', '특례')")
+        conn.execute("delete from relations where method = %s and type = any(%s)", (method, list(types)))
         cols = ("src_article_id", "dst_article_id", "dst_law_id", "dst_text", "type", "scope", "granularity", "mutatis",
                 "src_part", "dst_part", "method", "evidence")
         n = skipped = 0
@@ -160,7 +161,7 @@ def load(rows_path, sources: list[str]):
                 dst_law = law_ids.get(tuple(r["dst"])) if r["dst"] else None
                 dst = art_ids.get((dst_law, r["dst_key"])) if r["dst_key"] else None
                 cp.write_row((src, dst, dst_law, r["dst_text"], r["type"], r["scope"], r["granularity"], r["mutatis"],
-                              r["src_part"] or None, r["dst_part"] or None, "규칙", r["evidence"]))
+                              r["src_part"] or None, r["dst_part"] or None, method, r["evidence"]))
                 n += 1
         conn.commit()
         print(f"DB 적재 {n}건 (원 조문을 DB에서 못 찾아 건너뜀 {skipped}건)")
