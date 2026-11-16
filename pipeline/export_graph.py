@@ -44,7 +44,8 @@ def relation_kind(r) -> str:
 def build(conn, name: str) -> dict:
     members = system_members(conn, name)
     law_ids = [m[0] for m in members]
-    laws = {m[0]: {"id": m[0], "name": m[1], "own": True} for m in members}
+    own_auth = dict(conn.execute("select id, authority from laws where id = any(%s)", (law_ids,)).fetchall())
+    laws = {m[0]: {"id": m[0], "name": m[1], "own": True, "source": m[3], "authority": own_auth.get(m[0]) or ""} for m in members}
     arts = {}
     for law_id, key, jo, br, title, content, deleted in conn.execute(
             "select law_id, article_key, jo_no, jo_branch, title, content, is_deleted from articles "
@@ -81,7 +82,7 @@ def build(conn, name: str) -> dict:
             target = f"a:{r['o_law']}:{r['o_key']}"
         elif r["o_key"]:
             target = f"o:{r['o_id']}"
-            others.setdefault(target, {"law": r["o_law"], "label": label(r["o_key"], r["o_jo"], r["o_branch"]),
+            others.setdefault(target, {"law": r["o_law"], "key": r["o_key"], "label": label(r["o_key"], r["o_jo"], r["o_branch"]),
                                        "title": r["o_title"] or "", "text": r["o_text"] or ""})
         else:
             target = f"l:{r['o_law']}"  # 법령 단위 관계
@@ -92,7 +93,7 @@ def build(conn, name: str) -> dict:
                       "method": r["method"], "note": r["note"], "text": r["dst_text"],
                       "evidence": (r["evidence"] or "")[:200]})
     bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "orgs": len(b["orgs"]),
-                "examples": b["examples"]} for (own, kind), b in ordin.items()]
+                "examples": b["examples"], "org_names": sorted(b["orgs"])[:40]} for (own, kind), b in ordin.items()]
     return {"system": name, "laws": list(laws.values()),
             "articles": {f"a:{k[0]}:{k[1]}": v for k, v in arts.items()}, "others": others,
             "edges": edges, "ordin_bundles": bundles}
