@@ -146,6 +146,16 @@ const filters = document.getElementById("filters");
   lab.querySelector("input").addEventListener("change", ev => { on[g] = ev.target.checked; lab.classList.toggle("off", !on[g]); render(); });
   filters.appendChild(lab);
 });
+// 필요도 '하'(약한 유사 관계)는 처음에 숨기고 필요할 때 켠다
+on["하"] = false;
+{
+  const n = D.edges.filter(e => e.necessity === "하").length;
+  const lab = document.createElement("label");
+  lab.className = "chip off";
+  lab.innerHTML = `<input type="checkbox" id="f-weak"><i style="background:var(--muted)"></i>필요도 '하'도 보기 (${n.toLocaleString()}개)`;
+  lab.querySelector("input").addEventListener("change", ev => { on["하"] = ev.target.checked; lab.classList.toggle("off", !on["하"]); render(); });
+  if (n) filters.appendChild(lab);
+}
 
 // 조문 목록
 const degree = {};
@@ -212,7 +222,7 @@ function style() {
     { selector: "node:selected", style: { "border-width": 3, "border-color": css("accent") } },
   ];
 }
-function visibleEdges() { return D.edges.filter(e => on[KIND_GROUP[e.kind]]); }
+function visibleEdges() { return D.edges.filter(e => on[KIND_GROUP[e.kind]] && (on["하"] || e.necessity !== "하")); }
 const node = (id, label, base, extra = {}) => ({ id, label, base, cls: base, children: [], ...extra });
 const authOf = lid => (LAWS[lid] || {}).authority || "소관 미상";
 const leafCount = n => n.children.length ? n.children.reduce((s, c) => s + leafCount(c), 0) : 1;
