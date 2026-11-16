@@ -10,9 +10,12 @@ ART = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?"
 SAME_JO = re.compile(r"같은\s*조\s*((?:제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호(?:\s*의\s*\d+)?)?)")
 # 앞 조 번호를 이어받는 사이말: "제3조제1항 및 제2항, 제5조", "제10조부터 제12조까지"
 # 범위 끝("까지"), 괄호 제목("제301조(강간등 상해)ㆍ제302조"), "의 규정"도 사이말로 본다(실측).
+# 짝 없는 괄호도 사이말이다: 「형법」 제351조(제347조 및 제348조의 상습범에 한정한다) — 괄호 안 조는 앞 법령을 이어받는다.
+# 입법 관례상 다른 법 조문 뒤 괄호에서 자기 법 조문을 가리키려면 "이 법"을 쓴다. 죄명 목록의 "의 죄", "또는 그 미수죄"도 사이말(실측).
 CHAIN_GAP = re.compile(r"^(?:\s*(?:및|또는|,|ㆍ|·|와|과|이나|나|부터|내지|~|그리고|까지|의\s*규정|의|"
                        r"제\s*\d+\s*[항호](?:\s*의\s*\d+)?|[가-하]\s*목|본문|단서|전단|후단|"
-                       r"각\s*호(?:\s*외의\s*부분)?|\([^()]{0,40}\)))*\s*$")
+                       r"각\s*호(?:\s*외의\s*부분)?|죄|미수죄|미수범|상습범|그|\([^()]{0,40}\)|\(|\)))*\s*$")
+PAREN_CLOSE = re.compile(r"^[^()]{0,40}\)(.*)$", re.S)  # 이어받기 중 연 괄호가 닫히는 사이말: "의 상습범)ㆍ"
 RANGE_GAP = re.compile(r"부터\s*$|내지\s*$|~\s*$")
 # "같은 법", 옛 표기 "동법"(실측: 행정규칙·조례)
 PAREN_TAIL = r"\s*(?:\([^()]{0,40}\))?\s*$"  # "같은 법 시행령(이하 “영”이라 한다) 제23조"
@@ -97,9 +100,12 @@ def extract(text: str, aliases: dict[str, str], known=None) -> list[dict]:
     prev = None              # 바로 앞 조 인용
     prev_end = 0
     chain: list[dict] = []   # 같은 법령을 이어받는 인용 묶음
+    paren_open = False       # 이어받기 중 괄호 안으로 들어갔는지
 
     def close_chain(end: int):
         """묶음이 끝나면 뒤따르는 '에도 불구하고'·'특례'·'준용'을 묶음 전체에 적용한다."""
+        nonlocal paren_open
+        paren_open = False
         if not chain:
             return
         after = text[end:end + 40]
@@ -173,6 +179,11 @@ def extract(text: str, aliases: dict[str, str], known=None) -> list[dict]:
         elif prev is not None and len(gap) < 120 and CHAIN_GAP.match(gap):
             law = prev["law"]
             ref_range = bool(RANGE_GAP.search(gap))
+            paren_open = paren_open or gap.count("(") > gap.count(")")
+        elif (prev is not None and paren_open and (pm := PAREN_CLOSE.match(gap))
+              and CHAIN_GAP.match(pm.group(1))):
+            law = prev["law"]
+            paren_open = False
         elif bare_law(before, known):
             close_chain(prev_end)
             law = bare_law(before, known)
