@@ -62,6 +62,7 @@
 - [ ] 정답셋 대비 성능 비교
 
 ## P4 웹 화면 / P5 자동 갱신
+- [x] 관계 그래프 시제품(주민등록법 체계, export_graph.py + web/prototype/relation-graph.html)
 - [ ] 대시보드·관계 그래프·조문 상세·검토 큐·엑셀 다운로드
 - [ ] 매일 증분 수집, Vercel 감시자, 알림
 - [ ] 시행예정 법령 수집(개발 마친 뒤): lawSearch `target=eflaw&nw=2`(실측 973건), 본문 `lawService target=eflaw&MST&efYd`. 같은 법령의 현행본과 구분 표시 필요. 행정규칙·자치법규는 지원 여부 미확인

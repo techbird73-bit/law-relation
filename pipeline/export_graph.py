@@ -1,0 +1,135 @@
+# 법령 체계(법률·시행령·시행규칙) 하나의 조문과 관계를 관계 그래프 화면용 JSON으로 뽑는 스크립트. 자치법규 상대는 조문마다 한 묶음으로 접는다
+import argparse
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import lawapi
+from export_excel import jo_label, system_members
+
+OUT_DIR = lawapi.PROJECT_ROOT / "data" / "exports"
+SNIP_OWN, SNIP_OTHER = 700, 260  # 본문 미리보기 글자 수(우리 조문, 상대 조문)
+
+REL_SQL = """
+select a.id, r.type, r.scope, r.granularity, r.necessity, r.method, r.dst_note, r.dst_text,
+       coalesce(r.rationale, r.evidence), {incoming},
+       oa.id, oa.article_key, oa.jo_no, oa.jo_branch, oa.title, left(oa.content, {snip}),
+       ol.id, ol.name, ol.source, ol.authority, ol.kind
+from relations r
+join articles a on a.id = r.{mine}
+left join articles oa on oa.id = r.{other}
+left join laws ol on ol.id = {other_law}
+where a.law_id = any(%s)
+"""
+COLS = ("mine", "type", "scope", "granularity", "necessity", "method", "note", "dst_text", "evidence", "incoming",
+        "o_id", "o_key", "o_jo", "o_branch", "o_title", "o_text", "o_law", "o_name", "o_source", "o_authority", "o_kind")
+
+
+def label(key, jo, branch) -> str:
+    return jo_label(jo, branch or 0, key or "", False)
+
+
+def relation_kind(r) -> str:
+    """화면의 관계 종류. 방향이 있는 관계는 이 조문 쪽에서 본 이름."""
+    t = r["type"]
+    if t == "인용":
+        return ("내부 " if r["scope"] == "내부" else "") + ("피인용" if r["incoming"] else "인용")
+    if t == "위임":
+        return "상위 위임" if r["incoming"] else "위임"
+    if t == "특례":
+        return "특례" if r["incoming"] else "특례(예외를 둠)"
+    return t  # 유사제도·유사규정·동반개정이력
+
+
+def build(conn, name: str) -> dict:
+    members = system_members(conn, name)
+    law_ids = [m[0] for m in members]
+    laws = {m[0]: {"id": m[0], "name": m[1], "own": True} for m in members}
+    arts = {}
+    for law_id, key, jo, br, title, content, deleted in conn.execute(
+            "select law_id, article_key, jo_no, jo_branch, title, content, is_deleted from articles "
+            "where law_id = any(%s) and not is_addendum order by law_id, article_key", (law_ids,)).fetchall():
+        if deleted:
+            continue
+        arts[(law_id, key)] = {"law": law_id, "key": key, "label": label(key, jo, br), "title": title or "",
+                               "text": (content or "")[:SNIP_OWN]}
+    id_of = {}
+    for aid, law_id, key in conn.execute("select id, law_id, article_key from articles where law_id = any(%s)", (law_ids,)).fetchall():
+        id_of[aid] = (law_id, key)
+    rows = []
+    for incoming, mine, other, other_law in (("false", "src_article_id", "dst_article_id", "coalesce(oa.law_id, r.dst_law_id)"),
+                                             ("true", "dst_article_id", "src_article_id", "oa.law_id")):
+        sql = REL_SQL.format(incoming=incoming, mine=mine, other=other, other_law=other_law, snip=SNIP_OTHER)
+        rows += [dict(zip(COLS, t)) for t in conn.execute(sql, (law_ids,)).fetchall()]
+    others, edges = {}, []
+    ordin = defaultdict(lambda: {"count": 0, "orgs": set(), "examples": []})
+    for r in rows:
+        own = id_of.get(r["mine"])
+        if own not in arts:
+            continue
+        kind = relation_kind(r)
+        if r["o_source"] == "ordin":  # 자치법규는 조문마다 한 묶음(표준조례 묶음 방침)
+            b = ordin[(own, kind)]
+            b["count"] += 1
+            b["orgs"].add(r["o_authority"])
+            if len(b["examples"]) < 6:
+                b["examples"].append(f"{r['o_name']} {label(r['o_key'], r['o_jo'], r['o_branch'])}")
+            continue
+        if r["o_law"] is None:
+            target = None
+        elif r["o_law"] in laws and laws[r["o_law"]]["own"] and r["o_key"]:
+            target = f"a:{r['o_law']}:{r['o_key']}"
+        elif r["o_key"]:
+            target = f"o:{r['o_id']}"
+            others.setdefault(target, {"law": r["o_law"], "label": label(r["o_key"], r["o_jo"], r["o_branch"]),
+                                       "title": r["o_title"] or "", "text": r["o_text"] or ""})
+        else:
+            target = f"l:{r['o_law']}"  # 법령 단위 관계
+        if r["o_law"] is not None and r["o_law"] not in laws:
+            laws[r["o_law"]] = {"id": r["o_law"], "name": r["o_name"], "own": False, "source": r["o_source"],
+                                "authority": r["o_authority"], "kind": r["o_kind"]}
+        edges.append({"from": f"a:{own[0]}:{own[1]}", "to": target, "kind": kind, "necessity": r["necessity"],
+                      "method": r["method"], "note": r["note"], "text": r["dst_text"],
+                      "evidence": (r["evidence"] or "")[:200]})
+    bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "orgs": len(b["orgs"]),
+                "examples": b["examples"]} for (own, kind), b in ordin.items()]
+    return {"system": name, "laws": list(laws.values()),
+            "articles": {f"a:{k[0]}:{k[1]}": v for k, v in arts.items()}, "others": others,
+            "edges": edges, "ordin_bundles": bundles}
+
+
+TEMPLATE = lawapi.PROJECT_ROOT / "web" / "prototype" / "relation-graph.html"
+
+
+def render_page(data: dict, path: Path) -> None:
+    """시제품 템플릿에 데이터를 넣어 페이지 하나로 만든다. JSON 안의 '</'는 스크립트가 일찍 끝나지 않게 바꾼다."""
+    html = TEMPLATE.read_text(encoding="utf-8")
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    html = html.replace("__TITLE__", f"{data['system']} 관계도").replace("__DATA__", payload)
+    path.write_text(html, encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="관계 그래프 화면용 JSON 내보내기")
+    ap.add_argument("--law", default="주민등록법")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--html", default="", help="이 경로에 시제품 페이지도 만든다")
+    args = ap.parse_args()
+    import psycopg
+    with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+        conn.execute("set statement_timeout = 0")
+        data = build(conn, args.law)
+    out = Path(args.out) if args.out else OUT_DIR / f"{args.law}_graph.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    from collections import Counter
+    print(f"법령 {len(data['laws'])}, 우리 조문 {len(data['articles'])}, 상대 조문 {len(data['others'])}, "
+          f"관계 {len(data['edges'])}, 자치법규 묶음 {len(data['ordin_bundles'])}, 크기 {out.stat().st_size / 1e6:.2f}MB")
+    print(Counter(e["kind"] for e in data["edges"]).most_common())
+    if args.html:
+        render_page(data, Path(args.html))
+        print("페이지:", args.html, f"{Path(args.html).stat().st_size / 1e6:.2f}MB")
+
+
+if __name__ == "__main__":
+    main()

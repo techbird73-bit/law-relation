@@ -1,0 +1,342 @@
+<!-- 법령 체계 하나의 조문 관계를 그래프로 보여 주는 시제품 화면 템플릿. __DATA__ 자리에 export_graph.py의 JSON이 들어간다 -->
+<title>__TITLE__</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* 레이아웃: 왼쪽 조문 목록 · 가운데 관계 그래프 · 오른쪽 상세. 좁은 화면에서는 위아래로 쌓는다 */
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --line: #d7dde6; --ink: #18222f; --muted: #5b6878; --accent: #1f4e8c;
+  --accent-soft: #e3ecf8; --own: #1f4e8c; --other: #8a97a8; --ordin: #c9902a; --whole: #6d5aa8;
+  --e-cite: #3a76c4; --e-internal: #9aa6b4; --e-deleg: #2f8a5b; --e-special: #d0662a; --e-similar: #8e44ad; --e-coamend: #b03a48;
+  --font-text: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-head: "IBM Plex Sans KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11161d; --panel: #18202a; --line: #2b3644; --ink: #e4e9f0; --muted: #94a2b4; --accent: #7fb0f0;
+  --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
+  --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11161d; --panel: #18202a; --line: #2b3644; --ink: #e4e9f0; --muted: #94a2b4; --accent: #7fb0f0;
+  --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
+  --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783;
+  color-scheme: dark }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: 14px; line-height: 1.55;
+  display: flex; flex-direction: column; padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 12px; gap: 12px; box-sizing: border-box; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
+h1 { font-family: var(--font-head); font-size: 1.35rem; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); font-size: .85rem; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 10px 3px 8px; font-size: .8rem; cursor: pointer; background: var(--panel); color: var(--ink); user-select: none; }
+.chip input { margin: 0; accent-color: var(--accent); }
+.chip i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.chip.off { opacity: .45; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 0; display: flex; flex-direction: column; }
+.panel h2 { font-family: var(--font-head); font-size: .8rem; letter-spacing: .04em; color: var(--muted); margin: 0;
+  padding: 10px 12px 6px; text-transform: none; }
+#list { overflow: auto; padding: 0 6px 8px; }
+#search { margin: 0 12px 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
+.law-head { font-family: var(--font-head); font-weight: 600; font-size: .78rem; color: var(--muted); padding: 10px 6px 4px; }
+.art { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 0; background: none;
+  color: var(--ink); font: inherit; padding: 5px 6px; border-radius: 5px; cursor: pointer; }
+.art:hover, .art:focus-visible { background: var(--accent-soft); outline: none; }
+.art[aria-current="true"] { background: var(--accent); color: var(--panel); }
+.art span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art .n { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .78rem; flex: none; }
+.art[aria-current="true"] .n { color: inherit; }
+.graph-wrap { position: relative; }
+#cy { position: absolute; inset: 0; }
+.graph-bar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px;
+  pointer-events: none; z-index: 2; }
+.graph-bar > * { pointer-events: auto; }
+.crumb { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: .82rem; }
+button.btn { font: inherit; font-size: .82rem; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button.btn:focus-visible { outline: 2px solid var(--accent); }
+#detail { overflow: auto; padding: 0 12px 12px; }
+#detail h3 { font-family: var(--font-head); font-size: 1rem; margin: 4px 0 2px; }
+#detail .law { color: var(--muted); font-size: .82rem; }
+#detail .text { white-space: pre-wrap; font-size: .85rem; background: var(--bg); border-radius: 6px; padding: 8px 10px; margin: 8px 0; max-height: 220px; overflow: auto; }
+.rel { border-top: 1px solid var(--line); padding: 7px 0; font-size: .83rem; }
+.rel b { font-weight: 600; }
+.tag { display: inline-block; font-size: .72rem; padding: 0 6px; border-radius: 4px; color: var(--panel); margin-right: 6px; }
+.evi { color: var(--muted); font-size: .78rem; margin-top: 2px; }
+.hint { color: var(--muted); font-size: .85rem; padding: 4px 0; }
+@media (max-width: 900px) {
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px 60vh auto; }
+  #detail { max-height: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header>
+  <h1 id="title"></h1>
+  <span class="sub" id="summary"></span>
+</header>
+<div class="filters" id="filters" aria-label="관계 종류 보기"></div>
+<main>
+  <section class="panel" aria-label="조문 목록">
+    <h2>조문</h2>
+    <input id="search" type="search" placeholder="조문 번호나 제목으로 찾기" aria-label="조문 찾기">
+    <div id="list"></div>
+  </section>
+  <section class="panel graph-wrap" aria-label="관계 그래프">
+    <div class="graph-bar">
+      <span class="crumb" id="crumb"></span>
+      <button class="btn" id="overview" type="button">법령 전체 보기</button>
+    </div>
+    <div id="cy"></div>
+  </section>
+  <section class="panel" aria-label="상세">
+    <h2>상세</h2>
+    <div id="detail"></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const LAWS = Object.fromEntries(D.laws.map(l => [l.id, l]));
+const OWN = D.laws.filter(l => l.own);
+// 관계 종류 → 색 토큰과 묶음 이름
+const KINDS = [
+  ["피인용", "e-cite", "인용·피인용"], ["인용", "e-cite", "인용·피인용"],
+  ["내부 피인용", "e-internal", "내부 인용"], ["내부 인용", "e-internal", "내부 인용"],
+  ["위임", "e-deleg", "위임"], ["상위 위임", "e-deleg", "위임"],
+  ["특례", "e-special", "특례"], ["특례(예외를 둠)", "e-special", "특례"],
+  ["유사제도", "e-similar", "유사제도·유사규정"], ["유사규정", "e-similar", "유사제도·유사규정"],
+  ["동반개정이력", "e-coamend", "동반개정이력"],
+];
+const KIND_COLOR = Object.fromEntries(KINDS.map(([k, c]) => [k, c]));
+const KIND_GROUP = Object.fromEntries(KINDS.map(([k, , g]) => [k, g]));
+const GROUPS = [...new Set(KINDS.map(k => k[2]))];
+const on = Object.fromEntries(GROUPS.map(g => [g, g !== "내부 인용"]));
+on["자치법규"] = true;
+
+const css = n => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
+const lawName = id => (LAWS[id] || {}).name || "";
+const artName = id => {
+  const a = D.articles[id] || D.others[id];
+  if (a) return `${a.label}${a.title ? "(" + a.title + ")" : ""}`;
+  return id && id.startsWith("l:") ? "법령 전체" : "";
+};
+
+document.getElementById("title").textContent = `${D.system} 관계도`;
+const ownCount = Object.keys(D.articles).length;
+document.getElementById("summary").textContent =
+  `${OWN.map(l => l.name).join(" · ")} 조문 ${ownCount}개 · 관계 ${D.edges.length.toLocaleString()}개 · 연결 법령 ${D.laws.length - OWN.length}개`;
+
+// 필터
+const filters = document.getElementById("filters");
+[...GROUPS, "자치법규"].forEach(g => {
+  const color = g === "자치법규" ? "ordin" : KINDS.find(k => k[2] === g)[1];
+  const id = "f-" + GROUPS.concat("자치법규").indexOf(g);
+  const has = g === "자치법규" ? D.ordin_bundles.length : D.edges.some(e => KIND_GROUP[e.kind] === g);
+  const lab = document.createElement("label");
+  lab.className = "chip" + (on[g] ? "" : " off");
+  lab.innerHTML = `<input type="checkbox" id="${id}" ${on[g] ? "checked" : ""}><i style="background:var(--${color})"></i>${g}${has ? "" : " (판정 중)"}`;
+  lab.querySelector("input").addEventListener("change", ev => { on[g] = ev.target.checked; lab.classList.toggle("off", !on[g]); render(); });
+  filters.appendChild(lab);
+});
+
+// 조문 목록
+const degree = {};
+D.edges.forEach(e => { degree[e.from] = (degree[e.from] || 0) + 1; if (D.articles[e.to]) degree[e.to] = (degree[e.to] || 0) + 1; });
+D.ordin_bundles.forEach(b => { degree[b.from] = (degree[b.from] || 0) + b.count; });
+const list = document.getElementById("list");
+function drawList(q = "") {
+  list.innerHTML = "";
+  OWN.forEach(law => {
+    const items = Object.entries(D.articles).filter(([id, a]) => a.law === law.id && (!q || (a.label + a.title).includes(q)));
+    if (!items.length) return;
+    const h = document.createElement("div"); h.className = "law-head"; h.textContent = law.name; list.appendChild(h);
+    items.forEach(([id, a]) => {
+      const b = document.createElement("button");
+      b.className = "art"; b.type = "button"; b.dataset.id = id;
+      b.setAttribute("aria-current", String(id === current));
+      b.innerHTML = `<span>${a.label} ${a.title}</span><span class="n">${(degree[id] || 0).toLocaleString()}</span>`;
+      b.addEventListener("click", () => go(id));
+      list.appendChild(b);
+    });
+  });
+}
+document.getElementById("search").addEventListener("input", e => drawList(e.target.value.trim()));
+
+// 그래프
+let cy = null, current = null;
+function style() {
+  const edgeColor = ele => css(KIND_COLOR[ele.data("kind")] || "e-internal");
+  return [
+    { selector: "node", style: { label: "data(label)", "font-family": css("font-text") || "sans-serif", "font-size": 10,
+      color: css("ink"), "text-wrap": "wrap", "text-max-width": 110, "text-valign": "bottom", "text-margin-y": 3,
+      "background-color": css("other"), width: 14, height: 14 } },
+    { selector: "node.own", style: { "background-color": css("own") } },
+    { selector: "node.center", style: { width: 26, height: 26, "font-size": 12, "font-weight": 700, "border-width": 3, "border-color": css("accent-soft") } },
+    { selector: "node.ordin", style: { "background-color": css("ordin"), shape: "round-rectangle" } },
+    { selector: "node.whole", style: { "background-color": css("whole"), shape: "diamond" } },
+    { selector: "node.lawbox", style: { "background-opacity": 0.06, "background-color": css("ink"), "border-width": 1,
+      "border-color": css("line"), label: "data(label)", "text-valign": "top", "text-halign": "center", "font-size": 9,
+      color: css("muted"), shape: "round-rectangle", padding: 6 } },
+    { selector: "node.lawnode", style: { width: "mapData(w, 1, 60, 16, 46)", height: "mapData(w, 1, 60, 16, 46)",
+      "background-color": css("other"), "font-size": 10 } },
+    { selector: "node.lawnode.own", style: { "background-color": css("own"), "font-weight": 700 } },
+    { selector: "edge", style: { width: "mapData(w, 1, 40, 1.2, 7)", "line-color": edgeColor, "curve-style": "bezier",
+      opacity: 0.85, "target-arrow-shape": "triangle", "target-arrow-color": edgeColor, "arrow-scale": 0.7 } },
+    { selector: "edge.undir", style: { "target-arrow-shape": "none" } },
+    { selector: "edge.weak", style: { "line-style": "dashed", opacity: 0.6 } },
+    { selector: "edge.coamend", style: { "line-style": "dotted" } },
+    { selector: ":selected", style: { "border-width": 3, "border-color": css("accent") } },
+  ];
+}
+function visibleEdges() { return D.edges.filter(e => on[KIND_GROUP[e.kind]]); }
+
+// 개요: 법령 단위. 우리 체계 법령과 관계가 많은 법령 위주(최대 32개)
+function overview() {
+  current = null; setHash("");
+  const w = {};
+  visibleEdges().forEach(e => {
+    const ol = e.to && (D.others[e.to] ? D.others[e.to].law : e.to.startsWith("l:") ? +e.to.slice(2) : null);
+    if (ol == null || (LAWS[ol] && LAWS[ol].own)) return;
+    const own = D.articles[e.from].law;
+    const k = own + "|" + ol;
+    w[k] = (w[k] || 0) + 1;
+  });
+  const perLaw = {};
+  Object.entries(w).forEach(([k, v]) => { const ol = k.split("|")[1]; perLaw[ol] = (perLaw[ol] || 0) + v; });
+  const top = Object.entries(perLaw).sort((a, b) => b[1] - a[1]).slice(0, 32).map(([id]) => id);
+  const els = OWN.map(l => ({ data: { id: "L" + l.id, label: l.name, w: 60 }, classes: "lawnode own" }));
+  top.forEach(id => els.push({ data: { id: "L" + id, label: lawName(+id), w: perLaw[id] }, classes: "lawnode" }));
+  Object.entries(w).forEach(([k, v]) => {
+    const [own, ol] = k.split("|");
+    if (top.includes(ol)) els.push({ data: { id: "E" + k, source: "L" + own, target: "L" + ol, w: v, kind: "인용" }, classes: "undir" });
+  });
+  if (on["자치법규"]) {
+    const n = D.ordin_bundles.reduce((s, b) => s + b.count, 0);
+    const orgs = D.ordin_bundles.reduce((s, b) => Math.max(s, b.orgs), 0);
+    els.push({ data: { id: "ORD", label: `자치법규 ${n.toLocaleString()}건`, w: 40 }, classes: "lawnode ordin" });
+    OWN.forEach(l => {
+      const c = D.ordin_bundles.filter(b => D.articles[b.from].law === l.id).reduce((s, b) => s + b.count, 0);
+      if (c) els.push({ data: { id: "EO" + l.id, source: "L" + l.id, target: "ORD", w: Math.min(40, c / 20), kind: "인용" }, classes: "undir" });
+    });
+  }
+  draw(els, { name: "concentric", concentric: n => (n.hasClass("own") ? 3 : n.hasClass("ordin") ? 1 : 2),
+    levelWidth: () => 1, minNodeSpacing: 18, animate: false });
+  document.getElementById("crumb").textContent = "법령 단위 개요 · 선 굵기 = 관계 수 · 법령을 누르면 조문을 고를 수 있어요";
+  showOverviewDetail(perLaw);
+}
+
+// 조문 중심
+function focus(id) {
+  current = id; setHash(id);
+  const a = D.articles[id];
+  const els = [{ data: { id, label: artName(id) }, classes: "own center" }];
+  const seen = new Set([id]), boxes = new Set();
+  const addNode = nid => {
+    if (seen.has(nid)) return; seen.add(nid);
+    if (D.articles[nid]) { els.push({ data: { id: nid, label: artName(nid) }, classes: "own" }); return; }
+    if (D.others[nid]) {
+      const law = D.others[nid].law, box = "B" + law;
+      if (!boxes.has(box)) { boxes.add(box); els.push({ data: { id: box, label: lawName(law) }, classes: "lawbox" }); }
+      els.push({ data: { id: nid, label: D.others[nid].label, parent: box } }); return;
+    }
+    if (nid.startsWith("l:")) els.push({ data: { id: nid, label: lawName(+nid.slice(2)) + " (법령 전체)" }, classes: "whole" });
+  };
+  const rels = visibleEdges().filter(e => e.from === id || e.to === id);
+  rels.forEach((e, i) => {
+    const other = e.from === id ? e.to : e.from;
+    if (!other) return;
+    addNode(other);
+    const incoming = /피인용|상위 위임|^특례$/.test(e.kind);
+    const [s, t] = incoming ? [other, id] : [id, other];
+    const cls = (/유사|동반/.test(e.kind) ? "undir " : "") + (e.necessity === "하" ? "weak " : "") + (e.kind === "동반개정이력" ? "coamend" : "");
+    els.push({ data: { id: "e" + i, source: s, target: t, kind: e.kind, w: e.necessity === "상" ? 6 : e.necessity === "중" ? 4 : 1.5 }, classes: cls.trim() });
+  });
+  const bundles = on["자치법규"] ? D.ordin_bundles.filter(b => b.from === id) : [];
+  bundles.forEach((b, i) => {
+    els.push({ data: { id: "o" + i, label: `자치법규 ${b.count.toLocaleString()}건\n(${b.orgs}개 지자체)` }, classes: "ordin" });
+    els.push({ data: { id: "oe" + i, source: "o" + i, target: id, kind: b.kind, w: 2 } });
+  });
+  draw(els, { name: "cose", animate: false, nodeRepulsion: () => 9000, idealEdgeLength: () => 90, padding: 30, randomize: false });
+  document.getElementById("crumb").textContent = `${lawName(a.law)} ${a.label} 중심 · 관계 ${rels.length + bundles.length}개`;
+  showArticle(id, rels, bundles);
+  drawList(document.getElementById("search").value.trim());
+}
+
+function draw(els, layout) {
+  if (cy) cy.destroy();
+  cy = cytoscape({ container: document.getElementById("cy"), elements: els, style: style(), layout,
+    wheelSensitivity: 0.25, minZoom: 0.2, maxZoom: 3 });
+  cy.on("tap", "node", ev => {
+    const nid = ev.target.id();
+    if (D.articles[nid] && nid !== current) return go(nid);
+    if (nid.startsWith("L")) {
+      const lid = +nid.slice(1);
+      const first = Object.keys(D.articles).find(k => D.articles[k].law === lid);
+      if (first) return go(first);
+      return showLaw(lid);
+    }
+    if (D.others[nid]) showOther(nid);
+  });
+}
+
+// 상세
+const detail = document.getElementById("detail");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tag = k => `<span class="tag" style="background:var(--${KIND_COLOR[k] || "e-internal"})">${esc(k)}</span>`;
+function relLine(e, id) {
+  const other = e.from === id ? e.to : e.from;
+  let who = other ? (D.articles[other] ? `${lawName(D.articles[other].law)} ${artName(other)}` :
+    D.others[other] ? `${lawName(D.others[other].law)} ${artName(other)}` : lawName(+other.slice(2)) + " (법령 전체)") : (e.text || "대상 미상");
+  const nec = e.necessity ? ` · 필요도 ${esc(e.necessity)}` : "";
+  const note = e.note && !/추정/.test(e.note) ? ` · ${esc(e.note)}` : e.note ? " · 약칭 추정" : "";
+  return `<div class="rel">${tag(e.kind)}<b>${esc(who)}</b>${nec}${note}${e.evidence ? `<div class="evi">${esc(e.evidence)}</div>` : ""}</div>`;
+}
+function showArticle(id, rels, bundles) {
+  const a = D.articles[id];
+  const order = k => KINDS.findIndex(x => x[0] === k);
+  const sorted = [...rels].sort((x, y) => order(x.kind) - order(y.kind));
+  detail.innerHTML = `<h3>${esc(a.label)} ${esc(a.title)}</h3><div class="law">${esc(lawName(a.law))}</div>
+    <div class="text">${esc(a.text)}${a.text.length >= 700 ? " …" : ""}</div>
+    ${bundles.map(b => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b> (${esc(b.kind)})<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`).join("")}
+    ${sorted.map(e => relLine(e, id)).join("") || '<p class="hint">켜 둔 종류의 관계가 없습니다. 위에서 관계 종류를 켜 보세요.</p>'}`;
+}
+function showOther(nid) {
+  const o = D.others[nid];
+  const rels = visibleEdges().filter(e => e.to === nid || e.from === nid);
+  detail.innerHTML = `<h3>${esc(o.label)} ${esc(o.title)}</h3><div class="law">${esc(lawName(o.law))}</div>
+    <div class="text">${esc(o.text)}${o.text.length >= 260 ? " …" : ""}</div>
+    <p class="hint">이 조문과 이어진 ${esc(D.system)} 체계 조문</p>
+    ${rels.map(e => relLine(e, nid)).join("")}`;
+}
+function showLaw(lid) {
+  const rels = visibleEdges().filter(e => (D.others[e.to] && D.others[e.to].law === lid) || e.to === "l:" + lid);
+  detail.innerHTML = `<h3>${esc(lawName(lid))}</h3><div class="law">${esc((LAWS[lid] || {}).authority || "")}</div>
+    <p class="hint">${esc(D.system)} 체계와 이어진 관계 ${rels.length}개</p>${rels.slice(0, 60).map(e => relLine(e, e.to)).join("")}`;
+}
+function showOverviewDetail(perLaw) {
+  const top = Object.entries(perLaw).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  detail.innerHTML = `<p class="hint">왼쪽에서 조문을 고르거나 그래프의 법령을 누르면 조문 단위 관계를 볼 수 있습니다.</p>
+    <h3>가장 많이 이어진 법령</h3>${top.map(([id, n]) => `<div class="rel"><b>${esc(lawName(+id))}</b> · 관계 ${n}개</div>`).join("")}`;
+}
+
+// 주소 해시: 조문 하나를 링크로 보낼 수 있게(a:법령id:조문열쇠 → a-법령id-조문열쇠)
+const toHash = id => id ? id.replace(/:/g, "-") : "";
+const fromHash = h => h.replace(/^a-(\d+)-/, "a:$1:");
+function setHash(id) { const h = toHash(id); if (location.hash.slice(1) !== h) history.replaceState(null, "", h ? "#" + h : location.pathname + location.search); }
+function go(id) { focus(id); }
+function render() { const h = fromHash(location.hash.slice(1)); D.articles[h] ? focus(h) : overview(); }
+document.getElementById("overview").addEventListener("click", overview);
+window.addEventListener("hashchange", render);
+const mq = matchMedia("(prefers-color-scheme: dark)");
+const restyle = () => cy && cy.style(style());
+mq.addEventListener && mq.addEventListener("change", restyle);
+new MutationObserver(restyle).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+drawList();
+render();
+</script>
