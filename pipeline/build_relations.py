@@ -138,6 +138,7 @@ def load(rows_path, sources: list[str], method: str = "규칙", types: tuple[str
     """rows_path의 관계를 넣는다. 같은 방법·유형의 기존 행은 먼저 지운다."""
     import psycopg
     with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+        conn.execute("set statement_timeout = 0")  # 전체 자료(200만 행 이상)는 외래키 확인 때문에 기본 제한 시간을 넘는다. 이 연결에만 적용
         conn.execute("alter table relations add column if not exists dst_law_id bigint references laws(id) on delete cascade")
         conn.execute("alter table relations add column if not exists scope text")
         conn.execute("alter table relations add column if not exists granularity text")
