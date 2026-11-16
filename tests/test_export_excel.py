@@ -26,6 +26,7 @@ class ExportExcelTest(unittest.TestCase):
         self.assertEqual(ex.relation_label("인용", "내부", True), "내부 피인용")
         self.assertEqual(ex.relation_label("특례", "외부", True), "특례")
         self.assertEqual(ex.relation_label("위임", "외부", True), "상위 위임")
+        self.assertEqual(ex.relation_label("동반개정이력", "외부", True), "동반개정이력")
         self.assertEqual(ex.other_text("건축법", 11, 0, "제1항", "", None), "건축법 제11조제1항")
         self.assertEqual(ex.other_text("건축법", None, 0, None, "", None), "건축법")  # 법령 단위
         self.assertEqual(ex.other_text(None, None, 0, None, "「문화재보호법」 제5조", "미수록"), "「문화재보호법」 제5조 ※미수록")

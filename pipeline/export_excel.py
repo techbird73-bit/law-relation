@@ -11,7 +11,7 @@ OUT_DIR = lawapi.PROJECT_ROOT / "data" / "exports"
 SUB = re.compile(r"\s*시행(령|규칙)$")
 SHEET_BAD = re.compile(r"[\[\]:*?/\\]")
 # 같은 조문 안에서 보이는 순서. 개정할 때 깨지기 쉬운 쪽(나를 가리키는 조문)을 먼저 둔다.
-TYPE_ORDER = ["피인용", "내부 피인용", "특례", "위임", "상위 위임", "인용", "내부 인용", "특례(예외를 둠)"]
+TYPE_ORDER = ["피인용", "내부 피인용", "특례", "위임", "상위 위임", "인용", "내부 인용", "특례(예외를 둠)", "동반개정이력"]
 
 
 def jo_label(jo: int | None, branch: int, article_key: str = "", is_addendum: bool = False) -> str:
@@ -30,6 +30,8 @@ def relation_label(rtype: str, scope: str, incoming: bool) -> str:
         return "상위 위임" if incoming else "위임"
     if rtype == "특례":
         return "특례" if incoming else "특례(예외를 둠)"  # 카드의 특례는 다른 법이 이 조문의 예외를 둔 관계
+    if rtype == "동반개정이력":
+        return "동반개정이력"  # 부칙 '다른 법률의 개정': 한쪽 개정 때 다른 쪽 조문을 함께 고쳤다
     base = "피인용" if incoming else "인용"
     return f"내부 {base}" if scope == "내부" else base
 
