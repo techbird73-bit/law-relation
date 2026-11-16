@@ -98,6 +98,29 @@ def sample_requests(n_sources: int, seed: int = 7) -> list[dict]:
     return picked
 
 
+UNION = PARSED / "similar_candidates_union.jsonl.gz"
+
+
+def sample_union(n_sources: int, seed: int = 11) -> list[dict]:
+    """합집합 후보에서 원 조문을 무작위로 뽑는다(Haiku 통과율을 실제 분포로 재려고 구간을 나누지 않는다).
+    카드 유사제도·유사규정의 원 조문은 따로 모두 넣는다(band='카드')."""
+    from build_relations import norm
+    card_src = set()
+    for line in open(PARSED / "cards.jsonl", encoding="utf-8"):
+        c = json.loads(line)
+        if c["연관유형"] in ("유사제도", "유사규정"):
+            card_src.add((norm(c["법령"]), f"{c['조']:04d}{c['가지']:02d}"))
+    rows, cards = [], []
+    for line in gzip.open(UNION, "rt", encoding="utf-8"):
+        r = json.loads(line)
+        rec = {"src": r["src"], "cands": [[c["본문"]] + c["key"] for c in r["cands"]],
+               "출처": [c["출처"] for c in r["cands"]], "이름": [c["이름"] for c in r["cands"]]}
+        (cards if (norm(r["src"][3]), r["src"][2]) in card_src else rows).append(rec)
+    random.seed(seed)
+    picked = [dict(r, band="무작위") for r in random.sample(rows, min(n_sources, len(rows)))]
+    return picked + [dict(r, band="카드") for r in cards]
+
+
 class Budget:
     def __init__(self, limit: float):
         self.limit, self.spent, self.lock = limit, 0.0, threading.Lock()
@@ -129,10 +152,10 @@ def judge_one(client, model: str, text: str):
     return items, resp.usage, resp.model, False
 
 
-def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_run: bool):
+def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_run: bool, union: bool = False):
     import anthropic
     client = anthropic.Anthropic(api_key=lawapi.env("ANTHROPIC_API_KEY"))
-    reqs = sample_requests(n_sources)
+    reqs = sample_union(n_sources) if union else sample_requests(n_sources)
     keys = {tuple(r["src"][:3]) for r in reqs} | {tuple(c[1:4]) for r in reqs for c in r["cands"]}
     texts = load_texts(keys)
     jobs = []
@@ -170,6 +193,7 @@ def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_
             spent = budget.add(model, usage)
             rec = {"id": jid, "model": model, "served": served, "refused": refused, "band": r["band"],
                    "src": r["src"][:3], "cands": [c[1:4] + [c[0]] for c in r["cands"]], "판정": items,
+                   "출처": r.get("출처"), "이름유사도": r.get("이름"),
                    "usage": [usage.input_tokens, usage.output_tokens], "prompt": PROMPT_VERSION}
             with lock, open(path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -247,11 +271,12 @@ def main():
     ap.add_argument("--limit", type=float, default=12.0, help="이 금액(달러)에 닿으면 멈춤")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--models", default="claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5")
+    ap.add_argument("--union", action="store_true", help="합집합 후보에서 무작위 표본 + 카드 원 조문")
     args = ap.parse_args()
     if args.report:
         report()
     elif args.test:
-        run_test(args.models.split(","), args.sources, args.limit, args.workers, args.dry_run)
+        run_test(args.models.split(","), args.sources, args.limit, args.workers, args.dry_run, args.union)
 
 
 if __name__ == "__main__":

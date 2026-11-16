@@ -129,12 +129,112 @@ def card_gold(src_keys, src_vecs, cand_keys, cand_vecs):
     return out
 
 
+LABELS = lawapi.PROJECT_ROOT / "data" / "labels"
+UNION_OUT = PARSED / "similar_candidates_union.jsonl.gz"
+
+
+def name_vectors(keys: list[list]):
+    """조문마다 제도 이름 벡터(label_institutions.py 결과). 같은 이름이 많아 고유 이름만 임베딩하고 캐시한다.
+    반환: (벡터 float16 (n, 1024), 이름 있음 bool 배열). 이름 없는 조문은 0 벡터."""
+    import numpy as np
+    labels = {}
+    for line in open(LABELS / "law_labels.jsonl", encoding="utf-8"):
+        r = json.loads(line)
+        labels[tuple(r["key"])] = r["제도"]
+    names = [labels.get(tuple(k[:3]), "") for k in keys]
+    uniq = sorted({n for n in names if n})
+    cache_v, cache_n = EMB / "law_inst_names.npy", EMB / "law_inst_names.json"
+    if cache_v.exists() and json.loads(cache_n.read_text(encoding="utf-8")) == uniq:
+        uv = np.load(cache_v)
+    else:
+        import embed
+        tok, model = embed.load_model()
+        uv = embed.encode(tok, model, uniq, batch=256)
+        np.save(cache_v, uv)
+        cache_n.write_text(json.dumps(uniq, ensure_ascii=False), encoding="utf-8")
+    pos = {n: i for i, n in enumerate(uniq)}
+    out = np.zeros((len(keys), uv.shape[1]), dtype=np.float16)
+    has = np.array([bool(n) for n in names])
+    for i, n in enumerate(names):
+        if n:
+            out[i] = uv[pos[n]]
+    return out, has
+
+
+def union_candidates(src_keys, body_side, name_side, cand_keys, name_cand_keys, linked: set, keep: int):
+    """원마다 본문 쪽 상위 keep개 ∪ 이름 쪽 상위 keep개(각각 같은 체계·일반 조항·이미 이어진 쌍 제외).
+    body_side/name_side: 원마다 [(유사도, 후보 위치)…] 내림차순. 같은 쌍이 다른 원에서 다시 나오면 한 번만 둔다.
+    반환: 원마다 [{"key", "본문", "이름", "출처"}]."""
+    seen, out = set(), []
+    for si, sk in enumerate(src_keys):
+        sg = group_key(sk[0], sk[3])
+        picked: dict[tuple, dict] = {}
+        for side, rows, ckeys in (("본문", body_side[si], cand_keys), ("이름", name_side[si], name_cand_keys)):
+            n = 0
+            for sim, ci in rows:
+                ck = ckeys[ci]
+                if group_key(ck[0], ck[3]) == sg or is_general(ck[4]):
+                    continue
+                a, b = (sk[1], sk[2]), (ck[1], ck[2])
+                pair = (a, b) if a <= b else (b, a)
+                if (a, b) in linked or (pair in seen and pair not in picked):
+                    continue
+                rec = picked.setdefault(pair, {"key": ck, "본문": None, "이름": None, "출처": side})
+                rec[side] = round(float(sim), 4)
+                if rec["출처"] != side:
+                    rec["출처"] = "둘다"
+                n += 1
+                if n >= keep:
+                    break
+        seen.update(picked)
+        out.append(list(picked.values()))
+    return out
+
+
+def main_union(keep: int, k: int = 30):
+    """본문(법령+행정규칙)·제도 이름(법령) 상위 후보의 합집합. 판정 시험과 본 판정의 후보."""
+    import numpy as np
+    lk, lv = load_embeddings("law")
+    ak, av = load_embeddings("admrul")
+    cand_keys, cand_vecs = lk + ak, np.concatenate([lv, av])
+    nv, has = name_vectors(lk)
+    src_idx = [i for i, kk in enumerate(lk) if not is_general(kk[4])]
+    src_keys = [lk[i] for i in src_idx]
+    bs_, bi = top_neighbors(lv[src_idx], cand_vecs, k)
+    ns, ni = top_neighbors(nv[src_idx], nv, k)
+    body_side = [list(zip(bs_[r], bi[r])) for r in range(len(src_idx))]
+    name_side = [list(zip(ns[r], ni[r])) if has[src_idx[r]] else [] for r in range(len(src_idx))]
+    # 이름 쪽 후보의 본문 유사도, 본문 쪽 법령 후보의 이름 유사도도 채워 둔다(나중에 어느 쪽이 맞혔는지 분석)
+    kept = union_candidates(src_keys, body_side, name_side, cand_keys, lk, linked_pairs(), keep)
+    li = {tuple(kk[:3]): i for i, kk in enumerate(lk)}
+    ci_all = {tuple(kk[:3]): i for i, kk in enumerate(cand_keys)}
+    n_pairs, by_side = 0, Counter()
+    with gzip.open(UNION_OUT, "wt", encoding="utf-8") as w:
+        for r, (sk, row) in enumerate(zip(src_keys, kept)):
+            s = src_idx[r]
+            for c in row:
+                t = tuple(c["key"][:3])
+                if c["본문"] is None:
+                    c["본문"] = round(float(lv[s].astype(np.float32) @ cand_vecs[ci_all[t]].astype(np.float32)), 4)
+                if c["이름"] is None and t in li and has[s] and has[li[t]]:
+                    c["이름"] = round(float(nv[s].astype(np.float32) @ nv[li[t]].astype(np.float32)), 4)
+                by_side[c["출처"]] += 1
+            n_pairs += len(row)
+            if row:
+                w.write(json.dumps({"src": sk, "cands": row}, ensure_ascii=False) + "\n")
+    print(json.dumps({"원 조문": len(src_keys), "후보 쌍": n_pairs, "출처별": dict(by_side)}, ensure_ascii=False), flush=True)
+
+
 def main():
     import numpy as np
     ap = argparse.ArgumentParser(description="임베딩으로 유사제도·유사규정 후보 찾기와 기준별 쌍 수")
     ap.add_argument("--k", type=int, default=30, help="원마다 먼저 뽑을 이웃 수(제외 후 keep개를 남기려고 넉넉히)")
     ap.add_argument("--keep", type=int, default=3)
+    ap.add_argument("--union", action="store_true", help="본문·제도 이름 상위 keep개씩의 합집합 후보")
     args = ap.parse_args()
+    if args.union:
+        main_union(args.keep, args.k)
+        return
     lk, lv = load_embeddings("law")
     ak, av = load_embeddings("admrul")
     cand_keys, cand_vecs = lk + ak, np.concatenate([lv, av])

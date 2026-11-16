@@ -32,6 +32,13 @@ class SimilarCandidatesTest(unittest.TestCase):
         self.assertEqual([keys[ci][1] for _, ci in kept[0] if keys[ci][1] != "A"], ["B"])
         # 같은 쌍(A-B)이 B를 원으로 할 때 다시 나오지 않는다
         self.assertNotIn("A", [keys[ci][1] for _, ci in kept[1]])
+        # 합집합: 본문 쪽 B, 이름 쪽 B·E → B는 '둘다', E는 '이름'. 같은 체계(A2)는 빠진다
+        keys2 = keys + [["law", "E", "000900", "공중위생관리법 아닌 법", "등록사항 신고"]]
+        body_side = [[(1.0, 0), (0.95, 1), (0.9, 2)]]
+        name_side = [[(0.99, 1), (0.98, 2), (0.97, 5)]]
+        got = bs.union_candidates([keys[0]], body_side, name_side, keys2, keys2, set(), 2)[0]
+        self.assertEqual([(c["key"][1], c["출처"]) for c in got], [("B", "둘다"), ("E", "이름")])
+        self.assertEqual((got[0]["본문"], got[0]["이름"]), (0.9, 0.98))
         stats = bs.count_by_threshold([[(0.9, 1), (0.72, 2)], [(0.6, 3)], []])
         self.assertEqual(stats["유사도 0.70 이상"], {"원 조문": 1, "후보 쌍": 2})
         self.assertEqual(stats["유사도 0.85 이상"], {"원 조문": 1, "후보 쌍": 1})
