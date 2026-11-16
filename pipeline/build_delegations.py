@@ -124,7 +124,7 @@ def main():
     args = ap.parse_args()
     files = dict(x.split("=") for x in args.files.split(","))
     raws = read_raw(args.list_date)
-    docs = load_docs(files)
+    docs = load_docs(files, tables=False)  # 위임 링크는 조문 단위라 별표가 필요 없다
     stats, unresolved, other = Counter(), Counter(), Counter()
     stats["원본 수"] = len(raws)
     rows, cites = build(raws, docs, stats, unresolved, other)

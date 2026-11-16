@@ -22,11 +22,16 @@ def norm(name: str) -> str:
     return re.sub(r"[\s·ㆍ・]", "", name)
 
 
-def load_docs(files: dict[str, str]) -> list[tuple[str, dict]]:
+def load_docs(files: dict[str, str], tables: bool = True) -> list[tuple[str, dict]]:
+    """파싱 결과를 읽는다. tables면 법령·행정규칙 별표(parse_tables.py 결과)를 조문 뒤에 붙여 인용도 함께 찾는다."""
+    from parse_tables import load_tables
+    extra = load_tables(files) if tables else {}
     docs = []
     for source, fname in files.items():
         for line in gzip.open(PARSED / fname, "rt", encoding="utf-8"):
-            docs.append((source, json.loads(line)))
+            d = json.loads(line)
+            d["articles"] += extra.get((source, d["law"]["MST"]), [])
+            docs.append((source, d))
     return docs
 
 

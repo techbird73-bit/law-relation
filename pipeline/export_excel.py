@@ -5,6 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import lawapi
+from parse_tables import table_label
 
 OUT_DIR = lawapi.PROJECT_ROOT / "data" / "exports"
 SUB = re.compile(r"\s*시행(령|규칙)$")
@@ -16,6 +17,8 @@ TYPE_ORDER = ["피인용", "내부 피인용", "특례", "위임", "상위 위�
 def jo_label(jo: int | None, branch: int, article_key: str = "", is_addendum: bool = False) -> str:
     if is_addendum:
         return "부칙"
+    if article_key.startswith("tbl:"):
+        return table_label(article_key)
     if not jo:
         return "전문"
     return f"제{jo}조" + (f"의{branch}" if branch else "")
@@ -31,11 +34,15 @@ def relation_label(rtype: str, scope: str, incoming: bool) -> str:
     return f"내부 {base}" if scope == "내부" else base
 
 
-def other_text(name: str | None, jo: int | None, branch: int, part: str | None, fallback: str, note: str | None) -> str:
-    """연관법령 칸: '주민등록법 시행령 제6조제2항'. 대상을 못 찾았으면 원문 표기와 까닭."""
+def other_text(name: str | None, jo: int | None, branch: int, part: str | None, fallback: str, note: str | None,
+               key: str = "") -> str:
+    """연관법령 칸: '주민등록법 시행령 제6조제2항', 상대가 별표면 '… 시행령 [별표 1]'. 대상을 못 찾았으면 원문 표기와 까닭."""
     if name is None:
         return f"{fallback} ※{note}" if note else fallback
-    text = name + (" " + jo_label(jo, branch) + (part or "") if jo else "")
+    if key and key.startswith("tbl:"):
+        text = f"{name} {table_label(key)}"
+    else:
+        text = name + (" " + jo_label(jo, branch) + (part or "") if jo else "")
     return text + (" ※추정" if note == "약칭 추정" else "")
 
 
@@ -66,7 +73,7 @@ def _merge_same_target(rels: list[dict]) -> list[tuple]:
         if r["o_name"] is None:  # 대상을 못 찾은 인용은 묶지 않는다
             target = ("?", r["dst_text"], r["note"])
         else:
-            target = (r["o_name"], r["o_jo"], r["o_branch"], r["note"] == "약칭 추정")
+            target = (r["o_name"], r["o_jo"], r["o_branch"], r.get("o_key") or "", r["note"] == "약칭 추정")
         g = groups.setdefault(key + target, {"key": key, "r": r, "types": set(), "parts": []})
         g["types"].add(relation_label(r["type"], r["scope"], r["incoming"]))
         if r["o_part"] and r["o_part"] not in g["parts"]:
@@ -74,7 +81,7 @@ def _merge_same_target(rels: list[dict]) -> list[tuple]:
     rows = []
     for g in groups.values():
         r = g["r"]
-        text = other_text(r["o_name"], r["o_jo"], r["o_branch"], None, r["dst_text"], r["note"])
+        text = other_text(r["o_name"], r["o_jo"], r["o_branch"], None, r["dst_text"], r["note"], r.get("o_key") or "")
         if g["parts"] and r["o_name"] is not None and r["o_jo"]:
             head, mark = (text[:-4], " ※추정") if text.endswith(" ※추정") else (text, "")
             text = f"{head}({', '.join(g['parts'])}){mark}"
@@ -141,7 +148,7 @@ def _merge(ws, first: int, last: int, row, fmt):
 
 REL_SQL = """
 select a.article_key, a.jo_no, a.jo_branch, a.title, a.is_addendum, r.type, r.scope, r.dst_text, r.dst_note,
-       {incoming} as incoming, ol.name, ol.source, ol.authority, oa.jo_no, oa.jo_branch, {o_part}
+       {incoming} as incoming, ol.name, ol.source, ol.authority, oa.jo_no, oa.jo_branch, {o_part}, oa.article_key
 from relations r
 join articles a on a.id = r.{mine}
 left join articles oa on oa.id = r.{other}
@@ -160,14 +167,14 @@ def fetch_relations(conn, law_ids: list[int]) -> list[dict]:
     # 법령 단위로 이 법령을 가리키는 관계(「건축법」에 따른, 위임자치법규 등)는 맨 위 '법령 전체' 묶음에 둔다
     whole_sql = """
 select '' as article_key, null::int, 0, '', false, r.type, r.scope, r.dst_text, r.dst_note, true,
-       ol.name, ol.source, ol.authority, oa.jo_no, oa.jo_branch, r.src_part
+       ol.name, ol.source, ol.authority, oa.jo_no, oa.jo_branch, r.src_part, oa.article_key
 from relations r
 join articles oa on oa.id = r.src_article_id
 join laws ol on ol.id = oa.law_id
 where r.dst_law_id = any(%s) and r.dst_article_id is null and oa.law_id <> all(%s)
 """
     cols = ("article_key", "jo", "branch", "title", "is_addendum", "type", "scope", "dst_text", "note", "incoming",
-            "o_name", "o_source", "o_authority", "o_jo", "o_branch", "o_part")
+            "o_name", "o_source", "o_authority", "o_jo", "o_branch", "o_part", "o_key")
     rows = []
     for sql in (out_sql, in_sql):
         rows += [dict(zip(cols, t)) for t in conn.execute(sql, (law_ids,)).fetchall()]
