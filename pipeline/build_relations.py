@@ -12,6 +12,8 @@ PARSED = lawapi.PROJECT_ROOT / "data" / "parsed"
 OUT = PARSED / "relations_rule.jsonl.gz"
 CIRCLED = {chr(0x2460 + i): i + 1 for i in range(20)} | {chr(0x3251 + i): 21 + i for i in range(15)}
 SOURCE_RANK = {"law": 0, "ordin": 1, "admrul": 2}
+MANUAL_ALIASES = {"헌법": "대한민국헌법"}  # 원문에서 흔히 줄여 쓰는 정식 이름
+TREATY = re.compile(r"(협약|조약|협정|의정서|규약)$")  # 조약은 수집 범위 밖이라 '조약'으로 표시만 한다
 
 
 def norm(name: str) -> str:
@@ -26,6 +28,38 @@ def load_docs(files: dict[str, str]) -> list[tuple[str, dict]]:
         for line in gzip.open(PARSED / fname, "rt", encoding="utf-8"):
             docs.append((source, json.loads(line)))
     return docs
+
+
+def loose(name: str) -> str:
+    """조사 '의'까지 무시한 열쇠. "공공기관 운영에 관한 법률" = 공공기관의 운영에 관한 법률(표기 차이).
+    법령 개칭(이름이 실제로 바뀐 것)은 다루지 않는다."""
+    return norm(name).replace("의", "")
+
+
+def build_loose_index(docs):
+    """loose 열쇠 → 후보. 서로 다른 이름 둘 이상이 같은 열쇠가 되면 빼서 엉뚱한 연결을 막는다."""
+    groups = defaultdict(list)
+    for source, d in docs:
+        if d["law"].get("현행여부") != "N":
+            groups[loose(d["law"]["법령명"])].append((source, d))
+    return {k: v for k, v in groups.items() if len({norm(d["law"]["법령명"]) for _, d in v}) == 1}
+
+
+def resolve_variant(name: str, source: str, law: dict, index, loose_index):
+    """이름 그대로는 못 찾을 때: 정식 이름 별칭 → 표기 차이 → 같은 지자체의 줄인 이름("수도급수 조례").
+    반환: (후보 목록, 찾은 방법)."""
+    if name in MANUAL_ALIASES:
+        return index.get(norm(MANUAL_ALIASES[name]), []), "별칭"
+    if loose(name) in loose_index:
+        return loose_index[loose(name)], "표기 차이"
+    if source == "ordin":
+        prefix = law["법령명"].split()[0]  # "청주시 수도급수 조례 시행규칙" → 청주시
+        if not name.startswith(prefix):
+            full = f"{prefix} {name}"
+            cands = index.get(norm(full)) or loose_index.get(loose(full), [])
+            if cands:
+                return cands, "같은 지자체 줄인 이름"
+    return [], None
 
 
 def build_index(docs):
@@ -85,6 +119,7 @@ def expand(keys: list[str], start: tuple[int, int], end: tuple[int, int]) -> lis
 
 def build(docs, stats: Counter, unresolved: Counter):
     index = build_index(docs)
+    loose_index = build_loose_index(docs)
     known = lambda name: norm(name) in index  # noqa: E731
     keysets = {(s, d["law"]["MST"]): [a["article_key"] for a in d["articles"]] for s, d in docs}
     for source, d in docs:
@@ -96,25 +131,34 @@ def build(docs, stats: Counter, unresolved: Counter):
         for a in d["articles"]:
             for c in pc.extract(a["본문"], aliases, known):
                 stats["인용 표기"] += 1
+                note = None
                 if c["law"] is pc.SELF:
                     dst = self_ref
                 else:
-                    hit = pick(index.get(norm(c["law"]), []), law.get("소관부처", ""))
-                    if c["law"].startswith(pc.UNKNOWN):
+                    unknown = c["law"].startswith(pc.UNKNOWN)
+                    cands = index.get(norm(c["law"]), [])
+                    if not cands and not unknown:
+                        cands, how = resolve_variant(c["law"], source, law, index, loose_index)
+                        if cands:
+                            stats[f"이름 보완: {how}"] += 1
+                    hit = pick(cands, law.get("소관부처", ""))
+                    if unknown:
                         stats["약칭 미정의·대상 미상"] += 1
                     if hit is None:
                         stats["대상 법령 못 찾음"] += 1
-                        if not c["law"].startswith(pc.UNKNOWN):
+                        note = "대상 미상" if unknown else "조약" if TREATY.search(c["law"]) else "미수록"
+                        if not unknown:
                             unresolved[c["law"]] += 1
-                        if c["level"] == "법령":
-                            continue  # 「○○ 기본계획」 같은 법령 아닌 이름일 수 있어 버린다
+                        if c["level"] == "법령" and note != "조약":
+                            continue  # 「○○ 기본계획」 같은 법령 아닌 이름일 수 있어 버린다. 조약은 이름으로 가릴 수 있어 남긴다
+                        stats[f"못 찾음 표시: {note}"] += 1
                         dst = None
                     else:
                         dst = (hit[0], hit[1]["law"]["MST"])
                 scope = "내부" if dst == self_ref else "외부"
                 base = {"src": [source, law["MST"], a["article_key"]], "type": c["type"], "scope": scope,
                         "granularity": c["level"], "mutatis": c["mutatis"], "src_part": src_part(a, c["start"]),
-                        "dst_part": c["part"], "dst_text": dst_text(c),
+                        "dst_part": c["part"], "dst_text": dst_text(c), "dst_note": note,
                         "evidence": a["본문"][max(0, c["start"] - 40):c["start"] + len(c["text"]) + 40]}
                 if dst is None or c["level"] == "법령":
                     yield dict(base, dst=None if dst is None else list(dst), dst_key=None)
@@ -143,13 +187,14 @@ def load(rows_path, sources: list[str], method: str = "규칙", types: tuple[str
         conn.execute("alter table relations add column if not exists scope text")
         conn.execute("alter table relations add column if not exists granularity text")
         conn.execute("alter table relations add column if not exists mutatis boolean not null default false")
+        conn.execute("alter table relations add column if not exists dst_note text")
         law_ids = {(s, m): i for i, s, m in conn.execute("select id, source, mst from laws").fetchall()}
         art_ids = {(l, k): i for i, l, k in conn.execute(
             "select a.id, a.law_id, a.article_key from articles a join laws l on l.id = a.law_id "
             "where l.source = any(%s)", (sources,)).fetchall()}
         conn.execute("delete from relations where method = %s and type = any(%s)", (method, list(types)))
         cols = ("src_article_id", "dst_article_id", "dst_law_id", "dst_text", "type", "scope", "granularity", "mutatis",
-                "src_part", "dst_part", "method", "evidence")
+                "src_part", "dst_part", "method", "evidence", "dst_note")
         n = skipped = 0
         with conn.cursor() as cur, cur.copy(f"copy relations ({', '.join(cols)}) from stdin") as cp:
             for line in gzip.open(rows_path, "rt", encoding="utf-8"):
@@ -162,7 +207,7 @@ def load(rows_path, sources: list[str], method: str = "규칙", types: tuple[str
                 dst_law = law_ids.get(tuple(r["dst"])) if r["dst"] else None
                 dst = art_ids.get((dst_law, r["dst_key"])) if r["dst_key"] else None
                 cp.write_row((src, dst, dst_law, r["dst_text"], r["type"], r["scope"], r["granularity"], r["mutatis"],
-                              r["src_part"] or None, r["dst_part"] or None, method, r["evidence"]))
+                              r["src_part"] or None, r["dst_part"] or None, method, r["evidence"], r.get("dst_note")))
                 n += 1
         conn.commit()
         print(f"DB 적재 {n}건 (원 조문을 DB에서 못 찾아 건너뜀 {skipped}건)")

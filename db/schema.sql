@@ -87,7 +87,8 @@ create table relations (
   dst_law_id      bigint references laws(id) on delete cascade,  -- 법령 단위 인용이거나 조문을 못 찾았을 때의 대상 법령
   scope           text,                      -- 내부(같은 법령) / 외부
   granularity     text,                      -- 조문 / 법령
-  mutatis         boolean not null default false  -- 준용 문장 안의 인용
+  mutatis         boolean not null default false,  -- 준용 문장 안의 인용
+  dst_note        text                       -- 대상을 못 찾은 까닭: 조약 / 미수록(수집한 현행 법령·규칙·조례에 없음) / 대상 미상
 );
 create index on relations (src_article_id);
 create index on relations (dst_article_id);
