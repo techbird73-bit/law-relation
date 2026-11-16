@@ -1,0 +1,258 @@
+# 유사제도·유사규정 후보 쌍을 Claude로 판정하는 스크립트. 시험 모드는 같은 표본을 Opus·Sonnet·Haiku로 판정해 거르기(Haiku)와 최종(Sonnet)의 품질을 Opus와 비교한다. 금액 상한을 넘으면 멈춘다
+import argparse
+import gzip
+import json
+import random
+import threading
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+import lawapi
+
+PARSED = lawapi.PROJECT_ROOT / "data" / "parsed"
+OUT_DIR = lawapi.PROJECT_ROOT / "data" / "llm"
+CANDS = PARSED / "similar_candidates.jsonl.gz"
+PROMPT_VERSION = "similar-v1"
+# 100만 토큰당 (입력, 출력) 달러. Claude API 2026-11-03 기준(배치 아님)
+PRICE = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
+
+INSTRUCTIONS = """당신은 법제처 법령 심사관입니다. 기준 조문 하나와 후보 조문 여러 개를 받아, 기준 조문을 개정할 때 각 후보 조문을 함께 검토해야 하는지 판정합니다.
+
+## 유형
+- 유사제도: 서로 인용하지 않지만 같은 종류의 제도(요건·절차·효과)를 정한 조문. 문장이 달라도 제도가 같으면 해당한다. 예: 식품위생법 제81조(청문)와 공중위생관리법 제12조(청문).
+- 유사규정: 양벌규정, 벌칙 적용 시 공무원 의제, 권한의 위임·위탁, 비밀누설 금지처럼 여러 법령에 거의 같은 꼴로 들어가는 일반 조항끼리.
+- 관계없음: 낱말이 비슷할 뿐 제도가 다르거나, 함께 검토할 이유가 없다.
+
+## 필요도(유사제도·유사규정만)
+- 상: 같은 대상·같은 행위를 두 조문이 함께 규율하거나 한쪽이 다른 쪽 기준을 전제로 한다. 한쪽만 고치면 모순·중복 의무·적용 공백이 생긴다.
+- 중: 제도의 구조는 같고 대상만 다르다. 한쪽만 고치면 모순은 없지만 형평성 검토가 필요하다.
+- 하: 같은 종류의 제도지만 목적·맥락이 달라 함께 고칠 가능성이 낮다. 유사규정은 기본 하.
+
+## 규칙
+- 근거는 두 조문에서 무엇이 같고 무엇이 다른지 40자 안으로 쓴다. 조문에 없는 내용을 지어내지 않는다.
+- 관계없음이면 필요도와 근거를 빈 문자열로 둔다.
+- 후보마다 하나씩 판정한다."""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"판정": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"후보": {"type": "integer"},
+                       "유형": {"type": "string", "enum": ["유사제도", "유사규정", "관계없음"]},
+                       "필요도": {"type": "string", "enum": ["상", "중", "하", ""]},
+                       "근거": {"type": "string"}},
+        "required": ["후보", "유형", "필요도", "근거"], "additionalProperties": False}}},
+    "required": ["판정"], "additionalProperties": False,
+}
+
+
+def request_params(model: str, user_text: str) -> dict:
+    """모델별 설정. 거르기·최종(Haiku·Sonnet)은 생각을 끄고, Opus 5.5는 생각을 끌 수 없어 effort만 낮춘다."""
+    p = {"model": model, "max_tokens": 4000, "system": INSTRUCTIONS,
+         "messages": [{"role": "user", "content": user_text}],
+         "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}}}
+    if model == "claude-haiku-5-5":
+        p["thinking"] = {"type": "disabled"}
+    elif model == "claude-sonnet-5-5":
+        p["thinking"] = {"type": "between_tools"}
+    return p
+
+
+def user_text(src: dict, cands: list[dict]) -> str:
+    def block(label, a):
+        return f"[{label}] 「{a['law']}」 {a['jo']} {a['title']}\n{a['text']}"
+    return block("기준 조문", src) + "\n\n" + "\n\n".join(block(f"후보 {i}", c) for i, c in enumerate(cands, 1))
+
+
+def load_texts(keys: set[tuple]) -> dict[tuple, dict]:
+    """(source, MST, article_key) → 조문. 필요한 것만 읽는다."""
+    out = {}
+    for source in {k[0] for k in keys}:
+        for line in gzip.open(PARSED / f"{source}.jsonl.gz", "rt", encoding="utf-8"):
+            d = json.loads(line)
+            mst = d["law"]["MST"]
+            for a in d["articles"]:
+                k = (source, mst, a["article_key"])
+                if k in keys:
+                    jo = f"제{a['조']}조" + (f"의{a['가지']}" if a["가지"] else "") if a["조"] else ""
+                    out[k] = {"law": d["law"]["법령명"], "jo": jo, "title": f"({a['제목']})" if a["제목"] else "",
+                              "text": a["본문"]}
+    return out
+
+
+def sample_requests(n_sources: int, seed: int = 7) -> list[dict]:
+    """후보 파일에서 기준 조문을 유사도 구간별로 고르게 뽑는다(높은 구간에 실제 유사제도가 몰려 있어 구간마다 같은 수)."""
+    bands = defaultdict(list)
+    for line in gzip.open(CANDS, "rt", encoding="utf-8"):
+        r = json.loads(line)
+        top = r["cands"][0][0]
+        band = "0.85 이상" if top >= 0.85 else "0.75~0.85" if top >= 0.75 else "0.70~0.75" if top >= 0.70 else None
+        if band:
+            bands[band].append(r)
+    random.seed(seed)
+    picked = []
+    for band, rows in sorted(bands.items()):
+        for r in random.sample(rows, min(len(rows), n_sources // len(bands))):
+            picked.append({"band": band, "src": r["src"],
+                           "cands": [c for c in r["cands"] if c[0] >= 0.70]})
+    return picked
+
+
+class Budget:
+    def __init__(self, limit: float):
+        self.limit, self.spent, self.lock = limit, 0.0, threading.Lock()
+
+    def add(self, model: str, usage) -> float:
+        pin, pout = PRICE[model]
+        cost = (usage.input_tokens * pin + usage.output_tokens * pout) / 1e6
+        with self.lock:
+            self.spent += cost
+            return self.spent
+
+
+def judge_one(client, model: str, text: str):
+    """한 요청 판정. 반환: (판정 목록, usage, 실제 답한 모델, 거절 여부)."""
+    import anthropic
+    params = request_params(model, text)
+    if model in ("claude-opus-5-5", "claude-sonnet-5-5"):
+        # 거절 시 서버가 다른 모델로 다시 돌린다(Claude API 권장 기본값). 시험 비교에서는 다른 모델이 답한 것은 뺀다
+        resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params)
+    else:
+        resp = client.messages.create(**params)
+    if resp.stop_reason == "refusal":
+        return [], resp.usage, resp.model, True
+    text_out = next((b.text for b in resp.content if b.type == "text"), "")
+    try:
+        items = json.loads(text_out)["판정"]
+    except (json.JSONDecodeError, KeyError):
+        items = []
+    return items, resp.usage, resp.model, False
+
+
+def run_test(models: list[str], n_sources: int, limit: float, workers: int, dry_run: bool):
+    import anthropic
+    client = anthropic.Anthropic(api_key=lawapi.env("ANTHROPIC_API_KEY"))
+    reqs = sample_requests(n_sources)
+    keys = {tuple(r["src"][:3]) for r in reqs} | {tuple(c[1:4]) for r in reqs for c in r["cands"]}
+    texts = load_texts(keys)
+    jobs = []
+    for i, r in enumerate(reqs):
+        src = texts.get(tuple(r["src"][:3]))
+        cands = [texts[tuple(c[1:4])] for c in r["cands"] if tuple(c[1:4]) in texts]
+        if src and cands:
+            jobs.append((f"r{i:04d}", r, user_text(src, cands)))
+    n_pairs = sum(len(r["cands"]) for _, r, _ in jobs)
+    print(f"표본: 요청 {len(jobs)}, 후보 쌍 {n_pairs}", dict(Counter(r["band"] for _, r, _ in jobs)), flush=True)
+    if dry_run:
+        # 무료 토큰 세기로 입력 토큰을 재고 출력은 후보당 45토큰(+Opus 생각 150)으로 어림한다
+        total = 0.0
+        for model in models:
+            tin = sum(client.messages.count_tokens(model=model, system=INSTRUCTIONS,
+                                                   messages=[{"role": "user", "content": t}]).input_tokens for _, _, t in jobs)
+            tout = n_pairs * 45 + (len(jobs) * 150 if model == "claude-opus-5-5" else 0)
+            cost = (tin * PRICE[model][0] + tout * PRICE[model][1]) / 1e6
+            total += cost
+            print(f"  {model}: 입력 {tin:,}토큰, 출력 약 {tout:,}토큰 → 약 ${cost:.2f}", flush=True)
+        print(f"  합계 약 ${total:.2f} (배치 아님)", flush=True)
+        return
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    budget = Budget(limit)
+    for model in models:
+        path = OUT_DIR / f"test_{model}.jsonl"
+        done = {json.loads(l)["id"] for l in open(path, encoding="utf-8")} if path.exists() else set()
+        lock = threading.Lock()
+
+        def work(job):
+            jid, r, text = job
+            if jid in done or budget.spent >= budget.limit:
+                return
+            items, usage, served, refused = judge_one(client, model, text)
+            spent = budget.add(model, usage)
+            rec = {"id": jid, "model": model, "served": served, "refused": refused, "band": r["band"],
+                   "src": r["src"][:3], "cands": [c[1:4] + [c[0]] for c in r["cands"]], "판정": items,
+                   "usage": [usage.input_tokens, usage.output_tokens], "prompt": PROMPT_VERSION}
+            with lock, open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            if spent >= budget.limit:
+                print(f"금액 상한 ${budget.limit} 도달 — 멈춤", flush=True)
+
+        with ThreadPoolExecutor(workers) as ex:
+            list(ex.map(work, jobs))
+        print(f"{model} 끝, 누적 ${budget.spent:.2f}", flush=True)
+
+
+def load_results(model: str) -> dict[tuple, dict]:
+    """(요청 id, 후보 번호) → 판정. 다른 모델이 대신 답했거나 거절한 요청은 뺀다."""
+    out = {}
+    path = OUT_DIR / f"test_{model}.jsonl"
+    for line in open(path, encoding="utf-8"):
+        r = json.loads(line)
+        if r["refused"] or not r["served"].startswith(model):
+            continue
+        for it in r["판정"]:
+            out[(r["id"], it["후보"])] = it
+    return out
+
+
+GRADE = {"상": 3, "중": 2, "하": 1}
+
+
+def compare(ref: dict, other: dict, screen: dict | None = None) -> dict:
+    """ref(Opus) 대비 other의 성적. screen이 있으면 screen이 관계없음으로 거른 쌍은 other도 관계없음으로 본다(거르기 방식 전체 성적)."""
+    pos = lambda it: it and it["유형"] != "관계없음"  # noqa: E731
+    keys = [k for k in ref if k in other and (screen is None or k in screen)]
+    tp = fp = fn = tn = 0
+    grade_exact = grade_near = graded = type_same = 0
+    for k in keys:
+        o = other[k] if screen is None or pos(screen.get(k)) else {"유형": "관계없음", "필요도": ""}
+        r = ref[k]
+        if pos(r) and pos(o):
+            tp += 1
+            type_same += r["유형"] == o["유형"]
+            if r["필요도"] in GRADE and o["필요도"] in GRADE:
+                graded += 1
+                grade_exact += r["필요도"] == o["필요도"]
+                grade_near += abs(GRADE[r["필요도"]] - GRADE[o["필요도"]]) <= 1
+        elif pos(r):
+            fn += 1
+        elif pos(o):
+            fp += 1
+        else:
+            tn += 1
+    rate = lambda a, b: round(a / b, 3) if b else None  # noqa: E731
+    return {"비교 쌍": len(keys), "Opus가 관계있다 본 쌍": tp + fn, "재현율": rate(tp, tp + fn), "정밀도": rate(tp, tp + fp),
+            "유형 일치": rate(type_same, tp), "필요도 일치": rate(grade_exact, graded), "필요도 한 단계 안": rate(grade_near, graded)}
+
+
+def report():
+    ref = load_results("claude-opus-5-5")
+    son = load_results("claude-sonnet-5-5")
+    hai = load_results("claude-haiku-5-5")
+    pos = lambda it: it and it["유형"] != "관계없음"  # noqa: E731
+    out = {"Haiku 단독 vs Opus": compare(ref, hai), "Sonnet 단독 vs Opus": compare(ref, son),
+           "Haiku 거르기→Sonnet vs Opus": compare(ref, son, screen=hai),
+           "Haiku가 통과시킨 비율(Sonnet으로 갈 몫)": round(sum(1 for v in hai.values() if pos(v)) / max(1, len(hai)), 3)}
+    # Opus가 상·중으로 본 쌍을 Haiku가 걸러 버린 것(가장 아픈 놓침)
+    out["Opus 상·중인데 Haiku가 버린 쌍"] = sum(1 for k, r in ref.items() if r.get("필요도") in ("상", "중") and k in hai and not pos(hai[k]))
+    (OUT_DIR / "test_report.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(out, ensure_ascii=False, indent=1))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="유사제도 후보 판정(시험: Opus·Sonnet·Haiku 비교)")
+    ap.add_argument("--test", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="무료 토큰 세기로 시험 금액만 계산")
+    ap.add_argument("--report", action="store_true")
+    ap.add_argument("--sources", type=int, default=420, help="시험 기준 조문 수(구간 3개에 고르게)")
+    ap.add_argument("--limit", type=float, default=12.0, help="이 금액(달러)에 닿으면 멈춤")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--models", default="claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5")
+    args = ap.parse_args()
+    if args.report:
+        report()
+    elif args.test:
+        run_test(args.models.split(","), args.sources, args.limit, args.workers, args.dry_run)
+
+
+if __name__ == "__main__":
+    main()
