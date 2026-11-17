@@ -293,11 +293,178 @@ def verify(limit: float, tag: str = "v2"):
     print("저장:", path, flush=True)
 
 
+# ── 전체 실행(법률 단위, 2026-11-17 사용자 결정) ──────────────────────────────────────────────
+# 1단계(용어·정하는 법률)만 배치로 묻고, 조문은 무료 점수로 상위 후보를 붙여 '추정'으로 둔다.
+# 시범에서 조문 하나 고르기는 5할 안팎으로 불안정해 3단계(AI 조문 고르기)는 뺐다.
+TERMS = OUT_DIR / "concept_terms.jsonl"        # 조문 id → 1단계 결과. 같은 id는 다시 묻지 않는다
+STATE = OUT_DIR / "batches_concept.json"
+TAG = "[개념차용·조문 추정] "
+
+
+def full_params(text: str) -> dict:
+    p = params(text)
+    p["max_tokens"] = 1000  # 시범에서 600으로 13/300이 잘렸다
+    return p
+
+
+def all_articles(conn) -> list[dict]:
+    rows = conn.execute(
+        "select a.id, l.name, a.jo_no, a.jo_branch, a.title, a.content from articles a join laws l on l.id = a.law_id "
+        "where l.source = 'law' and l.status = '현행' and not a.is_addendum and not a.is_deleted "
+        "and a.article_key not like 'tbl:%%' and length(a.content) > 80 order by a.id").fetchall()
+    return [{"id": r[0], "law": r[1], "label": jo_label(r[2], r[3]), "title": r[4], "content": r[5]} for r in rows]
+
+
+def done_ids() -> set:
+    return {json.loads(l)["id"] for l in open(TERMS, encoding="utf-8")} if TERMS.exists() else set()
+
+
+def submit(limit: float):
+    import psycopg
+    from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
+    from anthropic.types.messages.batch_create_params import Request
+    if STATE.exists():
+        print("이미 제출한 배치가 있다:", STATE, flush=True)
+        return
+    with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+        conn.execute("set statement_timeout = 0")
+        arts = all_articles(conn)
+    seen = done_ids()
+    todo = [a for a in arts if a["id"] not in seen]
+    c = jb.client()
+    sample = todo[:: max(1, len(todo) // 40)][:40]
+    tin = sum(c.messages.count_tokens(model=jb.MODEL, system=SYSTEM, messages=[
+        {"role": "user", "content": article_text(a)}]).input_tokens for a in sample) / max(1, len(sample))
+    est = len(todo) * (tin * jb.PRICE[0] + 110 * jb.PRICE[1]) / 1e6 * 0.5
+    print(f"대상 조문 {len(todo):,}, 요청당 입력 약 {tin:,.0f}토큰 → 배치 금액 약 ${est:.2f}", flush=True)
+    if est > limit:
+        print(f"상한 ${limit}를 넘어 제출하지 않는다", flush=True)
+        return
+    ids = []
+    for b in range(0, len(todo), jb.BATCH_SIZE):
+        part = todo[b:b + jb.BATCH_SIZE]
+        batch = c.messages.batches.create(requests=[
+            Request(custom_id=f"a{a['id']}", params=MessageCreateParamsNonStreaming(**full_params(article_text(a)))) for a in part])
+        ids.append(batch.id)
+        print(f"배치 제출 {batch.id}: {len(part):,}", flush=True)
+    STATE.write_text(json.dumps({"batches": ids, "version": VERSION}), encoding="utf-8")
+
+
+def collect():
+    """배치를 기다렸다가 결과를 저장한다. 깨진 응답은 바로 호출로 한 번 더 묻는다."""
+    import psycopg
+    c = jb.client()
+    ids = json.loads(STATE.read_text(encoding="utf-8"))["batches"]
+    for bid in ids:
+        while (st := c.messages.batches.retrieve(bid)).processing_status != "ended":
+            print(f"{bid}: 처리 중 {st.request_counts.processing:,}", flush=True)
+            time.sleep(180)
+    seen, tok, retry, rows = done_ids(), [0, 0], [], []
+    for bid in ids:
+        for res in c.messages.batches.results(bid):
+            aid = int(res.custom_id[1:])
+            if aid in seen:
+                continue
+            items = None
+            if res.result.type == "succeeded":
+                m = res.result.message
+                tok[0] += m.usage.input_tokens
+                tok[1] += m.usage.output_tokens
+                try:
+                    items = json.loads(next((x.text for x in m.content if x.type == "text"), ""))["항목"]
+                except (json.JSONDecodeError, KeyError, TypeError):
+                    items = None
+            if items is None:
+                retry.append(aid)
+            else:
+                rows.append({"id": aid, "version": VERSION, "항목": items})
+    extra = 0.0
+    if retry:
+        with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+            arts = {a["id"]: a for a in all_articles(conn) if a["id"] in set(retry)}
+
+        def one(aid):
+            r = c.messages.create(**full_params(article_text(arts[aid])))
+            try:
+                items = json.loads(next((x.text for x in r.content if x.type == "text"), ""))["항목"]
+            except (json.JSONDecodeError, KeyError, TypeError):
+                items = []
+            return aid, items, (r.usage.input_tokens * jb.PRICE[0] + r.usage.output_tokens * jb.PRICE[1]) / 1e6
+
+        with ThreadPoolExecutor(8) as ex:
+            for aid, items, cost in ex.map(one, [a for a in retry if a in arts]):
+                extra += cost
+                rows.append({"id": aid, "version": VERSION, "항목": items})
+    with open(TERMS, "a", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    bc = (tok[0] * jb.PRICE[0] + tok[1] * jb.PRICE[1]) / 1e6 * 0.5
+    print(f"저장 {len(rows):,}, 다시 묻기 {len(retry):,}, 금액 배치 ${bc:.2f} + 다시 묻기 ${extra:.2f}", flush=True)
+
+
+def relation_rows(conn, generic_min: int = 300):
+    """1단계 결과 → 관계 행. 자기 법령 용어·본문에 「법률」이 이미 있는 것·이미 그 법률과 관계가 있는 것은 뺀다.
+    정하는 조문은 그 법률 체계에서 점수 1위(없으면 다른 법령에서 제목이 용어로 시작하는 조문)를 '추정'으로 둔다.
+    같은 (용어, 법률)이 아주 많은 조문에 나오면(일반 용어) 필요도를 '하'로 둔다."""
+    from collections import Counter
+    terms = [json.loads(l) for l in open(TERMS, encoding="utf-8")]
+    arts = {a["id"]: a for a in all_articles(conn)}
+    items = [{"src": {k: arts[t["id"]][k] for k in ("id", "law", "label", "title")}, **it}
+             for t in terms if t["id"] in arts for it in t["항목"]]
+    items = new_items(items, conn)
+    freq = Counter((re.sub(r"\s+", "", it["용어"]), base_name(it["정하는법률"])) for it in items)
+    res = Resolver(conn)
+    law_id = {re.sub(r"\s+", "", n): i for i, n in conn.execute(
+        "select id, name from laws where status = '현행' and source = 'law'").fetchall()}
+    out, seen = [], set()
+    for it in items:
+        base = base_name(it["정하는법률"])
+        if base not in law_id:
+            continue  # 정하는 법률을 못 찾음(지어낸 이름 등)
+        st = stems(it["용어"])
+        cands = candidates(res, it["용어"], it["정하는법률"], top=3, outside=0)
+        cands = [a for a in cands if score_article(st, a[4], a[5]) > 0 or (parts(it["용어"]) and all(
+            p in re.sub(r"\s+", "", a[5] or "") for p in parts(it["용어"])))]
+        if not cands:
+            cands = res.title_starts(st[0])[:1]
+        dst = cands[0] if cands else None
+        key = (it["src"]["id"], dst[0] if dst else None, base)
+        if key in seen:
+            continue
+        seen.add(key)
+        dst_law = law_id.get(re.sub(r"\s+", "", dst[1])) if dst else law_id[base]
+        others = ", ".join(f"{a[1]} {jo_label(a[2], a[3])}({a[4] or ''})" for a in cands[1:3])
+        nec = "하" if it["확신"] == "하" or freq[(re.sub(r"\s+", "", it["용어"]), base)] >= generic_min else None
+        out.append((it["src"]["id"], dst[0] if dst else None, dst_law, it["용어"], nec,
+                    TAG + it["근거"] + (f" / 다른 후보: {others}" if others else "")))
+    return out
+
+
+def load():
+    import psycopg
+    with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+        conn.execute("set statement_timeout = 0")
+        rows = relation_rows(conn)
+        with conn.cursor() as cur:
+            cur.execute("delete from relations where type = '개념차용'")
+            with cur.copy("copy relations (src_article_id, dst_article_id, dst_law_id, dst_text, type, scope, granularity, "
+                          "method, necessity, rationale, dst_note) from stdin") as cp:
+                for s, d, dl, term, nec, why in rows:
+                    cp.write_row((s, d, dl, term, "개념차용", "외부", "조문" if d else "법령", "LLM", nec, why, "조문 추정" if d else None))
+        conn.commit()
+    from collections import Counter
+    print(f"개념차용 적재 {len(rows):,}행, 필요도 {Counter(r[4] for r in rows).most_common()}, "
+          f"조문까지 {sum(1 for r in rows if r[1]):,}", flush=True)
+
+
 def main():
-    ap = argparse.ArgumentParser(description="개념 차용 관계 찾기(시범)")
+    ap = argparse.ArgumentParser(description="개념 차용 관계 찾기")
     ap.add_argument("--pilot", type=int, default=0, help="이만큼 조문으로 1·2단계 시범")
     ap.add_argument("--verify", action="store_true", help="시범에서 나온 새 관계에 3단계(정하는 조문 고르기·필요도) 시범")
     ap.add_argument("--tag", default="v2", help="3단계 결과 파일 꼬리표")
+    ap.add_argument("--submit", action="store_true", help="전체 조문 1단계 배치 제출")
+    ap.add_argument("--collect", action="store_true", help="배치 결과 저장")
+    ap.add_argument("--load", action="store_true", help="relations에 개념차용 관계 적재")
     ap.add_argument("--seed", type=float, default=0.1117)
     ap.add_argument("--limit", type=float, default=0.3)
     args = ap.parse_args()
@@ -306,6 +473,12 @@ def main():
         pilot(args.pilot, args.seed, args.limit)
     if args.verify:
         verify(args.limit, args.tag)
+    if args.submit:
+        submit(args.limit)
+    if args.collect:
+        collect()
+    if args.load:
+        load()
     print(f"{time.time() - t:.0f}s", flush=True)
 
 
