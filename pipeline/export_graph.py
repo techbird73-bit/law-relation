@@ -13,7 +13,7 @@ SNIP_OWN, SNIP_OTHER = 700, 260  # 본문 미리보기 글자 수(우리 조문,
 REL_SQL = """
 select a.id, r.type, r.scope, r.granularity, r.necessity, r.method, r.dst_note, r.dst_text,
        coalesce(r.rationale, r.evidence), {incoming},
-       oa.id, oa.article_key, oa.jo_no, oa.jo_branch, oa.title, left(oa.content, {snip}),
+       oa.id, oa.article_key, oa.jo_no, oa.jo_branch, oa.title, left(oa.content, {snip}), length(oa.content) > {snip},
        ol.id, ol.name, ol.source, ol.authority, ol.kind
 from relations r
 join articles a on a.id = r.{mine}
@@ -22,7 +22,7 @@ left join laws ol on ol.id = {other_law}
 where a.law_id = any(%s)
 """
 COLS = ("mine", "type", "scope", "granularity", "necessity", "method", "note", "dst_text", "evidence", "incoming",
-        "o_id", "o_key", "o_jo", "o_branch", "o_title", "o_text", "o_law", "o_name", "o_source", "o_authority", "o_kind")
+        "o_id", "o_key", "o_jo", "o_branch", "o_title", "o_text", "o_cut", "o_law", "o_name", "o_source", "o_authority", "o_kind")
 
 
 def label(key, jo, branch) -> str:
@@ -56,6 +56,8 @@ def build(conn, name: str) -> dict:
             continue
         arts[(law_id, key)] = {"law": law_id, "key": key, "label": label(key, jo, br), "title": title or "",
                                "text": (content or "")[:SNIP_OWN]}
+        if len(content or "") > SNIP_OWN:
+            arts[(law_id, key)]["cut"] = True  # 미리보기로 잘림. 화면은 이것이 있을 때만 전문을 받는다
     id_of = {}
     for aid, law_id, key in conn.execute("select id, law_id, article_key from articles where law_id = any(%s)", (law_ids,)).fetchall():
         id_of[aid] = (law_id, key)
@@ -85,7 +87,8 @@ def build(conn, name: str) -> dict:
         elif r["o_key"]:
             target = f"o:{r['o_id']}"
             others.setdefault(target, {"law": r["o_law"], "key": r["o_key"], "label": label(r["o_key"], r["o_jo"], r["o_branch"]),
-                                       "title": r["o_title"] or "", "text": r["o_text"] or ""})
+                                       "title": r["o_title"] or "", "text": r["o_text"] or "",
+                                       **({"cut": True} if r["o_cut"] else {})})
         else:
             target = f"l:{r['o_law']}"  # 법령 단위 관계
         if r["o_law"] is not None and r["o_law"] not in laws:
@@ -96,7 +99,7 @@ def build(conn, name: str) -> dict:
                       "evidence": (r["evidence"] or "")[:200]})
     bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "orgs": len(b["orgs"]),
                 "examples": b["examples"], "org_names": sorted(b["orgs"])[:40]} for (own, kind), b in ordin.items()]
-    return {"system": name, "laws": list(laws.values()),
+    return {"system": name, "cut_marked": True, "laws": list(laws.values()),
             "articles": {f"a:{k[0]}:{k[1]}": v for k, v in arts.items()}, "others": others,
             "edges": edges, "ordin_bundles": bundles}
 

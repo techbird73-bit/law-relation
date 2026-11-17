@@ -25,6 +25,10 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const GROUPS = [...new Set(KINDS.map((k) => k[2]))];
   const on: Record<string, boolean> = Object.fromEntries(GROUPS.map((g) => [g, g !== "내부 인용"]));
   on["자치법규"] = true;
+  on["하"] = false; // 필요도 '하'(약한 유사 관계)는 처음에 숨기고 필요할 때 켠다
+  // 체계 안 조문끼리의 관계는 양쪽 관점(인용↔피인용 등)으로 두 번 들어 있으므로 숫자를 셀 때는 한 번만 센다
+  const mirrored = (e: Graph["edges"][number]) => !!e.to && e.to !== e.from && !!D.articles[e.to];
+  const edgeCount = (es: Graph["edges"]) => Math.round(es.reduce((s, e) => s + (mirrored(e) ? 0.5 : 1), 0));
 
   const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
   const lawName = (id: number) => (LAWS[id] || {}).name || "";
@@ -37,27 +41,34 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   $("title").textContent = `${D.system} 관계도`;
   const ownCount = Object.keys(D.articles).length;
   $("summary").textContent =
-    `${OWN.map((l) => l.name).join(" · ")} 조문 ${ownCount}개 · 관계 ${D.edges.length.toLocaleString()}개 · 연결 법령 ${D.laws.length - OWN.length}개`;
+    `${OWN.map((l) => l.name).join(" · ")} 조문 ${ownCount}개 · 관계 ${edgeCount(D.edges).toLocaleString()}개 · 연결 법령 ${D.laws.length - OWN.length}개`;
 
   // 관계 종류 탭(2026-11-17 사용자 요청으로 체크박스를 탭으로 바꿈). '전체'는 처음 화면과 같은 묶음, 나머지는 그 종류만 보인다
   const tabs = $("tabs");
   tabs.innerHTML = "";
   const ALL = [...GROUPS, "자치법규"];
   const DEFAULT_ON = { ...on };
+  // 탭 숫자는 지금 보이는 관계만 센다(필요도 '하'를 숨겼으면 빼고)
   const count = (g: string) => g === "자치법규" ? D.ordin_bundles.reduce((s, b) => s + b.count, 0)
-    : D.edges.filter((e) => KIND_GROUP[e.kind] === g).length;
+    : edgeCount(D.edges.filter((e) => KIND_GROUP[e.kind] === g && (on["하"] || e.necessity !== "하")));
   const tabBtns: HTMLButtonElement[] = [];
+  const tabInfo: { g: string; b: HTMLButtonElement; color: string }[] = [];
+  function paintTabs() {
+    tabInfo.forEach(({ g, b, color }) => {
+      const n = g === "전체" ? GROUPS.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
+      b.disabled = !n && g !== "전체";
+      b.innerHTML = (color ? `<i style="background:var(--${color})"></i>` : "") + `${g} <span class="n">${n.toLocaleString()}</span>`;
+    });
+  }
   // 내부 인용 탭은 일단 숨긴다(2026-11-17 사용자 요청). 다시 보이려면 아래 filter를 지운다
   ["전체", ...ALL].filter((g) => g !== "내부 인용").forEach((g) => {
-    const n = g === "전체" ? GROUPS.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
     const b = document.createElement("button");
     b.type = "button";
     b.className = "tab";
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(g === "전체"));
-    b.disabled = !n && g !== "전체";
     const color = g === "전체" ? "" : g === "자치법규" ? "ordin" : KINDS.find((k) => k[2] === g)![1];
-    b.innerHTML = (color ? `<i style="background:var(--${color})"></i>` : "") + `${g} <span class="n">${n.toLocaleString()}</span>`;
+    tabInfo.push({ g, b, color });
     b.addEventListener("click", () => {
       ALL.forEach((x) => { on[x] = g === "전체" ? DEFAULT_ON[x] : x === g; });
       tabBtns.forEach((t) => t.setAttribute("aria-selected", String(t === b)));
@@ -78,6 +89,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     wrap.append(b, q);
     tabs.appendChild(wrap);
   });
+  paintTabs();
   // 풍선 도움말 하나를 같이 쓴다. 바깥을 누르거나 Esc를 누르면 닫는다
   const pop = document.createElement("div");
   pop.className = "helppop";
@@ -114,29 +126,30 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   window.addEventListener("scroll", closeHelp, true);
   const filters = $("filters");
   filters.innerHTML = "";
-  // 필요도 '하'(약한 유사 관계)는 처음에 숨기고 필요할 때 켠다
-  on["하"] = false;
   {
     const n = D.edges.filter((e) => e.necessity === "하").length;
     const lab = document.createElement("label");
     lab.className = "chip off";
     lab.innerHTML = `<input type="checkbox"><i style="background:var(--muted)"></i>필요도 '하'도 보기 (${n.toLocaleString()}개)`;
     lab.querySelector("input")!.addEventListener("change", (ev) => {
-      on["하"] = (ev.target as HTMLInputElement).checked; lab.classList.toggle("off", !on["하"]); render();
+      on["하"] = (ev.target as HTMLInputElement).checked; lab.classList.toggle("off", !on["하"]); paintTabs(); render();
     });
     if (n) filters.appendChild(lab);
   }
 
   // 조문 목록
-  const degree: Record<string, number> = {};
-  D.edges.forEach((e) => { degree[e.from] = (degree[e.from] || 0) + 1; if (e.to && D.articles[e.to]) degree[e.to] = (degree[e.to] || 0) + 1; });
-  D.ordin_bundles.forEach((b) => { degree[b.from] = (degree[b.from] || 0) + b.count; });
   const list = $("list");
   const search = $("search") as HTMLInputElement;
+  const nospace = (t: string) => t.replace(/\s+/g, "");
   function drawList(q = "") {
     list.innerHTML = "";
+    // 조문 옆 숫자는 그 조문을 누르면 나오는 관계 수와 같게, 지금 켠 종류만 센다(자치법규 묶음은 하나로)
+    const degree: Record<string, number> = {};
+    visibleEdges().forEach((e) => { degree[e.from] = (degree[e.from] || 0) + 1; });
+    if (on["자치법규"]) D.ordin_bundles.forEach((b) => { degree[b.from] = (degree[b.from] || 0) + 1; });
+    const nq = nospace(q); // 띄어쓰기는 무시하고 찾는다(제5조 공공데이터 = 제5조공공데이터)
     OWN.forEach((law) => {
-      const items = Object.entries(D.articles).filter(([, a]) => a.law === law.id && (!q || (a.label + a.title).includes(q)));
+      const items = Object.entries(D.articles).filter(([, a]) => a.law === law.id && (!nq || nospace(a.label + a.title).includes(nq)));
       if (!items.length) return;
       const h = document.createElement("div"); h.className = "law-head"; h.textContent = law.name; list.appendChild(h);
       items.forEach(([id, a]) => {
@@ -346,7 +359,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const leaves = new Map<string, any>();
     let unknown = 0;
     rels.forEach((e) => {
-      const other = e.from === id ? e.to : e.from;
+      const other = e.to;
       if (!other) { unknown++; return; }
       if (other === id) return;
       const side = sideOf(e.kind);
@@ -389,7 +402,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   // keep이 있으면 접기·펼치기 전의 확대 배율과 누른 마디의 화면 위치를 유지한다
   function draw(els: any[], keep?: any) {
     // 버튼에는 누르면 일어날 일을 적는다(접힌 것이 있으면 펼치기)
-    $("foldall").textContent = collapsed.size ? "모두 펼치기" : "모두 접기";
+    $("foldall").textContent = anyFolded() ? "모두 펼치기" : "모두 접기";
     if (cy) cy.destroy();
     cy = cytoscape({ container: $("cy"), elements: els, style: style(), layout: { name: "preset" },
       wheelSensitivity: 0.25, minZoom: 0.08, maxZoom: 3, autoungrabify: true } as any);
@@ -423,8 +436,10 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     if (collapsed.has(nid)) collapsed.delete(nid); else collapsed.add(nid);
     if (current) focus(current, keep); else overview(keep);
   }
+  // 다른 탭에서 접어 둔 기록은 지금 화면에 없으므로 지금 보이는 소관기관만 본다
+  const anyFolded = () => authIds.some((x) => collapsed.has(x));
   const onFoldAll = () => {
-    collapsed = collapsed.size ? new Set() : new Set(authIds);
+    collapsed = anyFolded() ? new Set() : new Set(authIds);
     if (current) focus(current); else overview();
   };
   $("foldall").addEventListener("click", onFoldAll);
@@ -455,11 +470,13 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   }
   // 본문 상자: 확인할 부분(인용·조문 번호·위임·특례·차용 용어)을 파란 굵은 글씨로. 관계도 데이터는 앞부분만 담으므로 잘렸으면 전문을 받아 바꾼다
   const fullText = new Map<string, string>();
-  function textBox(art: { law: number; key: string; text: string }, cut: number, terms: string[]) {
+  function textBox(art: { law: number; key: string; text: string; cut?: boolean }, cut: number, terms: string[]) {
     const k = `${art.law}:${art.key}`;
     const known = fullText.get(k);
-    const html = `<div class="text" data-k="${esc(k)}">${highlight(known ?? art.text, terms)}${!known && art.text.length >= cut ? '<span class="more"> … 전문을 불러오는 중</span>' : ""}</div>`;
-    if (!known && art.text.length >= cut) {
+    // 잘림 표시가 있는 데이터면 그것을 믿고, 예전 데이터면 길이로 짐작한다
+    const truncated = !known && (D.cut_marked ? !!art.cut : art.text.length >= cut);
+    const html = `<div class="text" data-k="${esc(k)}">${highlight(known ?? art.text, terms)}${truncated ? '<span class="more"> … 전문을 불러오는 중</span>' : ""}</div>`;
+    if (truncated) {
       fetch(`/api/article?law=${art.law}&key=${encodeURIComponent(art.key)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
         if (!j || typeof j.text !== "string") return;
         fullText.set(k, j.text);
@@ -556,7 +573,11 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   // 주소 해시: 조문 하나를 링크로 보낼 수 있게(a:법령id:조문열쇠 → a-법령id-조문열쇠)
   // 앞의 두 ':'만 바꾼다. 별표 조문키(tbl:서식:000900) 안의 ':'까지 바꾸면 새로고침 때 조문을 못 찾는다
   const toHash = (id: string) => (id ? id.replace(/^a:(\d+):/, "a-$1-") : "");
-  const fromHash = (h: string) => decodeURIComponent(h).replace(/^a-(\d+)-/, "a:$1:");
+  const fromHash = (h: string) => {
+    let d = h;
+    try { d = decodeURIComponent(h); } catch { return ""; } // 잘린 링크(%E 등)는 개요로
+    return d.replace(/^a-(\d+)-/, "a:$1:");
+  };
   function setHash(id: string) {
     const h = toHash(id);
     if (location.hash.slice(1) !== h) history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);

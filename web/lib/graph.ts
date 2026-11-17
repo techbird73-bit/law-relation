@@ -1,20 +1,20 @@
 // 법령 체계 하나의 조문·관계를 관계도 화면용 데이터로 만든다(pipeline/export_graph.py의 build()를 옮긴 것)
 import "server-only";
 import { q } from "./db";
-import { joLabel, relationKind, systemNames } from "./labels";
+import { baseName, joLabel, relationKind, systemNames } from "./labels";
 
 const SNIP_OWN = 700;
 const SNIP_OTHER = 260;
 
 export type Law = { id: number; name: string; own: boolean; source: string; authority: string; kind?: string };
-export type Art = { law: number; key: string; label: string; title: string; text: string };
+export type Art = { law: number; key: string; label: string; title: string; text: string; cut?: boolean }; // cut: 미리보기로 잘림
 export type Edge = {
   from: string; to: string | null; kind: string; necessity: string | null; method: string;
   note: string | null; text: string | null; evidence: string;
 };
 export type Bundle = { from: string; kind: string; count: number; orgs: number; examples: string[]; org_names: string[] };
 export type Graph = {
-  system: string; laws: Law[]; articles: Record<string, Art>; others: Record<string, Art>;
+  system: string; cut_marked?: boolean; laws: Law[]; articles: Record<string, Art>; others: Record<string, Art>;
   edges: Edge[]; ordin_bundles: Bundle[];
 };
 
@@ -26,7 +26,7 @@ const REL_SQL = (incoming: boolean) => {
 select a.id::float8 as mine, r.type, r.scope, r.necessity, r.method, r.dst_note as note, r.dst_text,
        coalesce(r.rationale, r.evidence) as evidence,
        oa.id::float8 as o_id, oa.article_key as o_key, oa.jo_no as o_jo, oa.jo_branch as o_branch, oa.title as o_title,
-       left(oa.content, ${SNIP_OTHER}) as o_text,
+       left(oa.content, ${SNIP_OTHER}) as o_text, length(oa.content) > ${SNIP_OTHER} as o_cut,
        ol.id::float8 as o_law, ol.name as o_name, ol.source as o_source, ol.authority as o_authority, ol.kind as o_kind
 from relations r
 join articles a on a.id = r.${mine}
@@ -38,7 +38,7 @@ where a.law_id = any($1)`;
 type Row = {
   mine: number; type: string; scope: string | null; necessity: string | null; method: string; note: string | null;
   dst_text: string | null; evidence: string | null; o_id: number | null; o_key: string | null; o_jo: number | null;
-  o_branch: number | null; o_title: string | null; o_text: string | null; o_law: number | null; o_name: string | null;
+  o_branch: number | null; o_title: string | null; o_text: string | null; o_cut: boolean | null; o_law: number | null; o_name: string | null;
   o_source: string | null; o_authority: string | null; o_kind: string | null; incoming?: boolean;
 };
 
@@ -56,8 +56,8 @@ export async function buildGraph(name: string): Promise<Graph | null> {
   const arts = new Map<string, Art>(); // "법령id:조문키" → 조문
   const idOf = new Map<number, string>();
   const artRows = await q<{ id: number; law_id: number; article_key: string; jo_no: number | null; jo_branch: number | null;
-    title: string | null; content: string | null; is_deleted: boolean; is_addendum: boolean }>(
-    `select id::float8 as id, law_id::float8 as law_id, article_key, jo_no, jo_branch, title, left(content, ${SNIP_OWN}) as content,
+    title: string | null; content: string | null; full_len: number | null; is_deleted: boolean; is_addendum: boolean }>(
+    `select id::float8 as id, law_id::float8 as law_id, article_key, jo_no, jo_branch, title, left(content, ${SNIP_OWN}) as content, length(content) as full_len,
             is_deleted, is_addendum
      from articles where law_id = any($1) order by law_id, article_key`,
     [lawIds],
@@ -67,7 +67,7 @@ export async function buildGraph(name: string): Promise<Graph | null> {
     if (a.is_addendum || a.is_deleted) continue;
     arts.set(`${a.law_id}:${a.article_key}`, {
       law: a.law_id, key: a.article_key, label: joLabel(a.jo_no, a.jo_branch, a.article_key),
-      title: a.title ?? "", text: a.content ?? "",
+      title: a.title ?? "", text: a.content ?? "", ...((a.full_len ?? 0) > SNIP_OWN ? { cut: true } : {}),
     });
   }
 
@@ -97,7 +97,7 @@ export async function buildGraph(name: string): Promise<Graph | null> {
     else if (r.o_key) {
       target = `o:${r.o_id}`;
       others[target] ??= { law: r.o_law, key: r.o_key, label: joLabel(r.o_jo, r.o_branch, r.o_key),
-        title: r.o_title ?? "", text: r.o_text ?? "" };
+        title: r.o_title ?? "", text: r.o_text ?? "", ...(r.o_cut ? { cut: true } : {}) };
     } else target = `l:${r.o_law}`; // 법령 단위 관계
     if (r.o_law != null && !laws.has(r.o_law)) {
       laws.set(r.o_law, { id: r.o_law, name: r.o_name ?? "", own: false, source: r.o_source ?? "",
@@ -113,5 +113,5 @@ export async function buildGraph(name: string): Promise<Graph | null> {
   }));
   const articles: Record<string, Art> = {};
   arts.forEach((v, k) => { articles[`a:${k}`] = v; });
-  return { system: name, laws: [...laws.values()], articles, others, edges, ordin_bundles };
+  return { system: baseName(name), cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles };
 }
