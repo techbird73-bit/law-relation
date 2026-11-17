@@ -1,0 +1,170 @@
+# 개념 차용 관계 찾기: 조문이 법령 이름 없이 쓰는 '다른 법률이 정하는 용어'를 Haiku로 뽑고, 그 법률 체계에서 용어를 정하는 조문을 무료 검색으로 찾는다
+import argparse
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import lawapi
+import judge_batch as jb
+
+OUT_DIR = lawapi.PROJECT_ROOT / "data" / "llm"
+VERSION = "concept-v1"
+SYSTEM = """당신은 법제처 법령 심사관입니다. 조문 하나를 받아, 그 조문이 쓰는 용어 가운데 '다른 법률이 뜻·요건·절차를 정하는 법률 개념'을 찾습니다. 그 법률이 바뀌면 이 조문도 고쳐야 할 수 있는 용어가 대상입니다.
+
+대상: 다른 법률에 근거한 절차·처분·결정·신분·자격·기관·제도·기간 등. 예: 공소제기·불기소처분(형사소송법), 체납처분(국세징수법), 개인회생(채무자 회생 및 파산에 관한 법률), 장기요양등급(노인장기요양보험법).
+
+빼는 것
+- 조문 안에서 「」로 법령 이름을 적어 인용한 법령의 용어. 이미 인용 관계로 잡힌다.
+- 이 조문이 속한 법령(같은 법률·시행령·시행규칙) 안에서 정하는 용어.
+- 여러 법에 두루 쓰이는 일반 행정 용어(허가, 신고, 과태료, 행정처분, 공무원, 법인, 청문 등)와 일상어.
+- 그 용어를 정하는 법률을 확실히 모르면 빼라. 지어내지 않는다.
+
+정하는법률은 시행령·시행규칙이 아닌 법률의 정식 이름으로 쓴다. 해당이 없으면 빈 목록을 낸다. 근거는 25자 안으로 쓴다."""
+SCHEMA = {"type": "object", "properties": {"항목": {"type": "array", "items": {
+    "type": "object", "properties": {"용어": {"type": "string"}, "정하는법률": {"type": "string"},
+                                     "확신": {"type": "string", "enum": ["상", "중", "하"]}, "근거": {"type": "string"}},
+    "required": ["용어", "정하는법률", "확신", "근거"], "additionalProperties": False}}},
+    "required": ["항목"], "additionalProperties": False}
+SUB = re.compile(r"\s*시행(령|규칙)$")
+
+
+def params(text: str) -> dict:
+    return {"model": jb.MODEL, "max_tokens": 600, "system": SYSTEM, "thinking": {"type": "disabled"},
+            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+            "messages": [{"role": "user", "content": text}]}
+
+
+def article_text(a: dict) -> str:
+    return f"[법령] {a['law']}\n[조문] {a['label']} {a['title'] or ''}\n{a['content']}"
+
+
+def jo_label(jo, br) -> str:
+    return f"제{jo}조" + (f"의{br}" if br else "") if jo else "전문"
+
+
+def stems(term: str) -> list[str]:
+    """용어와 그 줄기. '불송치결정' → ['불송치결정', '불송치'], '불기소처분' → ['불기소처분', '불기소']."""
+    t = re.sub(r"\s+", "", term)
+    out = [t]
+    for suf in ("결정", "처분", "절차", "제도", "명령", "신청"):
+        if t.endswith(suf) and len(t) - len(suf) >= 2:
+            out.append(t[: -len(suf)])
+    return out
+
+
+def score_article(term_stems: list[str], title: str, content: str) -> int:
+    """용어를 정하는 조문일수록 높게. 정의('…'이란/란) > 제목이 용어로 시작 > 제목에 포함 > 본문 등장.
+    시범에서 제목에 용어가 들어간 아무 조문(예: 지상권자의 갱신청구권)을 고르는 일이 많아 정의·제목 시작을 더 무겁게 둔다."""
+    title, body = re.sub(r"\s+", "", title or ""), re.sub(r"\s+", "", content or "")
+    s = 0
+    for i, t in enumerate(term_stems):
+        w = 1 if i == 0 else 0.6
+        if re.search(r"[“\"‘']" + re.escape(t) + r"[”\"’']?(이)?란", body):
+            s += 20 * w
+        if title.startswith(t):
+            s += 15 * w
+        elif t in title:
+            s += 8 * w
+        if t in title and re.search(r"의의|정의|종류|요건", title):
+            s += 5 * w
+        s += min(body.count(t), 5) * w
+    return int(s * 10)
+
+
+class Resolver:
+    """법률 이름 → 체계 조문, 용어 → 정하는 조문 후보."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        rows = conn.execute("select id, name from laws where status = '현행' and source = 'law'").fetchall()
+        self.by_name = {}
+        for lid, name in rows:
+            self.by_name.setdefault(re.sub(r"\s+", "", name), []).append((lid, name))
+        self.cache = {}
+
+    def system(self, law_name: str):
+        base = SUB.sub("", re.sub(r"\s+", "", law_name.strip("「」 ")))
+        if base in self.cache:
+            return self.cache[base]
+        ids = [lid for n in (base, base + "시행령", base + "시행규칙") for lid, _ in self.by_name.get(n, [])]
+        arts = []
+        if ids:
+            arts = self.conn.execute(
+                "select a.id, l.name, a.jo_no, a.jo_branch, a.title, a.content from articles a join laws l on l.id = a.law_id "
+                "where a.law_id = any(%s) and not a.is_addendum and not a.is_deleted and a.article_key not like 'tbl:%%'",
+                (ids,)).fetchall()
+        self.cache[base] = arts
+        return arts
+
+    def find(self, term: str, law_name: str, top: int = 3):
+        arts = self.system(law_name)
+        if not arts:
+            return None  # 법률을 못 찾음
+        st = stems(term)
+        scored = sorted(((score_article(st, a[4], a[5]), a) for a in arts), key=lambda x: -x[0])
+        return [{"id": a[0], "law": a[1], "jo": jo_label(a[2], a[3]), "title": a[4] or "", "score": s}
+                for s, a in scored[:top] if s > 0]
+
+
+def pilot(n: int, seed: float, limit: float):
+    import psycopg
+    c = jb.client()
+    with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+        conn.execute("set statement_timeout = 0")
+        base_sql = ("select a.id, l.name, a.jo_no, a.jo_branch, a.title, a.content from articles a join laws l on l.id = a.law_id "
+                    "where l.source = 'law' and l.status = '현행' and not a.is_addendum and not a.is_deleted "
+                    "and a.article_key not like 'tbl:%%' and length(a.content) > 80")
+        must = conn.execute(base_sql + " and l.name = '전자정부법' and a.jo_no = 42 and a.jo_branch = 0").fetchall()
+        conn.execute("select setseed(%s)", (seed,))
+        rnd = conn.execute(base_sql + " and a.id <> all(%s) order by random() limit %s", ([m[0] for m in must], n - len(must))).fetchall()
+        arts = [{"id": r[0], "law": r[1], "label": jo_label(r[2], r[3]), "title": r[4], "content": r[5]} for r in must + rnd]
+        print(f"시범 조문 {len(arts)}", flush=True)
+
+        def one(a):
+            r = c.messages.create(**params(article_text(a)))
+            text = next((x.text for x in r.content if x.type == "text"), "")
+            try:
+                items = json.loads(text)["항목"]
+            except (json.JSONDecodeError, KeyError, TypeError):
+                items = None
+            return a, items, (r.usage.input_tokens * jb.PRICE[0] + r.usage.output_tokens * jb.PRICE[1]) / 1e6
+
+        spent, out = 0.0, []
+        with ThreadPoolExecutor(8) as ex:
+            for a, items, cost in ex.map(one, arts):
+                spent += cost
+                out.append((a, items))
+                if spent > limit:
+                    print(f"상한 ${limit} 넘음, 멈춤", flush=True)
+                    break
+        res = Resolver(conn)
+        rows = []
+        for a, items in out:
+            for it in items or []:
+                found = res.find(it["용어"], it["정하는법률"])
+                rows.append({"src": {k: a[k] for k in ("id", "law", "label", "title")}, **it, "찾은조문": found})
+    path = OUT_DIR / "concept_pilot.jsonl"
+    with open(path, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    has = sum(1 for _, items in out if items)
+    bad = sum(1 for _, items in out if items is None)
+    print(f"금액 ${spent:.3f}, 용어가 나온 조문 {has}/{len(out)}, 응답 깨짐 {bad}, 용어 {len(rows)}, "
+          f"법률 못 찾음 {sum(r['찾은조문'] is None for r in rows)}, 조문 못 찾음 {sum(r['찾은조문'] == [] for r in rows)}", flush=True)
+    print("저장:", path, flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="개념 차용 관계 찾기(시범)")
+    ap.add_argument("--pilot", type=int, default=300)
+    ap.add_argument("--seed", type=float, default=0.1117)
+    ap.add_argument("--limit", type=float, default=0.3)
+    args = ap.parse_args()
+    t = time.time()
+    pilot(args.pilot, args.seed, args.limit)
+    print(f"{time.time() - t:.0f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()
