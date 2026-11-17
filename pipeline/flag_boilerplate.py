@@ -81,23 +81,40 @@ def run(scope: str, limit: float, recheck: bool = False):
         version, schema = VERSION, SCHEMA
         todo = [v for v in targets(jb.read_cache(), scope) if v["judge_key"] not in done]
     arts = jb.load_articles({tuple(v["src"]) for v in todo} | {tuple(v["dst"]) for v in todo})
-    c = jb.client()
+    c = jb.client().with_options(timeout=900, max_retries=4)  # 6,000건 배치 제출은 기본 시간 제한을 넘을 수 있다
     sample = todo[:: max(1, len(todo) // 30)][:30]
     tin = sum(c.messages.count_tokens(model=jb.MODEL, system=SYSTEM, messages=[
         {"role": "user", "content": pair_text(v, arts)}]).input_tokens for v in sample) / max(1, len(sample))
-    est = len(todo) * (tin * jb.PRICE[0] + 45 * jb.PRICE[1]) / 1e6 * 0.5
-    print(f"대상 {len(todo):,}쌍, 요청당 입력 약 {tin:,.0f}토큰 → 배치 금액 약 ${est:.2f}", flush=True)
-    if est > limit:
+    # 출력은 행안부 실측(배치 $2.65 / 22,504쌍)으로 요청당 약 140토큰. 처음 어림(45)은 실제의 3분의 1이었다
+    est = len(todo) * (tin * jb.PRICE[0] + 140 * jb.PRICE[1]) / 1e6 * 0.5
+    # 제출 상태를 배치마다 파일에 남긴다. 배치가 많으면 처리 중 요청 한도(429)에 걸리므로 기다렸다 이어서 낸다
+    state_path = jb.OUT_DIR / f"batches_boiler_{scope}_{version}.json"
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {"batches": [], "next": 0}
+    if state["next"] and state.get("total") != len(todo):
+        print(f"대상 수가 처음 제출 때({state.get('total')})와 달라 이어서 낼 수 없다: {len(todo):,}", flush=True)
+        return
+    print(f"대상 {len(todo):,}쌍, 요청당 입력 약 {tin:,.0f}토큰 → 배치 금액 약 ${est:.2f}, 이미 제출 {state['next']:,}", flush=True)
+    if not state["next"] and est > limit:
         print(f"상한 ${limit}를 넘어 제출하지 않는다", flush=True)
         return
-    ids = []
-    for b in range(0, len(todo), jb.BATCH_SIZE):
+    state["total"] = len(todo)
+    import anthropic
+    b = state["next"]
+    while b < len(todo):
         part = todo[b:b + jb.BATCH_SIZE]
-        batch = c.messages.batches.create(requests=[
-            Request(custom_id=f"b{b + i:06d}", params=MessageCreateParamsNonStreaming(**params(pair_text(v, arts), schema)))
-            for i, v in enumerate(part)])
-        ids.append(batch.id)
-        print(f"배치 제출 {batch.id}: {len(part):,}", flush=True)
+        try:
+            batch = c.messages.batches.create(requests=[
+                Request(custom_id=f"b{b + i:06d}", params=MessageCreateParamsNonStreaming(**params(pair_text(v, arts), schema)))
+                for i, v in enumerate(part)])
+        except anthropic.RateLimitError:
+            print(f"처리 중 요청 한도, 15분 뒤 이어서 (누적 {b:,})", flush=True)
+            time.sleep(900)
+            continue
+        state["batches"].append(batch.id)
+        b = state["next"] = b + len(part)
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+        print(f"배치 제출 {batch.id}: {len(part):,} (누적 {b:,})", flush=True)
+    ids = state["batches"]
     for bid in ids:
         while (st := c.messages.batches.retrieve(bid)).processing_status != "ended":
             print(f"{bid}: 처리 중 {st.request_counts.processing:,}", flush=True)
