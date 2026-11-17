@@ -141,7 +141,7 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .chip input { margin: 0; accent-color: var(--accent); }
 .chip i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .chip.off { opacity: .45; }
-.graph-main { flex: 1; min-height: 520px; display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(340px, 30%); gap: 12px; } /* 상세(오른쪽)를 넓혀 조문 본문이 잘 보이게 */
+.graph-main { flex: 1; min-height: 520px; display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(320px, 25%); gap: 12px; } /* 상세(오른쪽)를 넓혀 조문 본문이 잘 보이게 */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 0; display: flex; flex-direction: column; }
 .panel h2 { font-family: var(--font-head); font-size: .8rem; letter-spacing: .04em; color: var(--muted); margin: 0; padding: 10px 12px 6px; }
 #list { overflow: auto; padding: 0 6px 8px; }
