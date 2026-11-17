@@ -72,7 +72,8 @@
 - [x] P4 웹 뼈대: 마인드맵 관계도·조문 상세 이식
 - [x] P4 웹 뼈대: 단위 시험·빌드·브라우저 확인
 - [x] P4 웹 뼈대: 읽기 전용 DB 계정(web_reader)·GitHub push
-- [ ] P4 웹 뼈대: Vercel 연결(사용자가 로그인·저장소 가져오기, Root Directory=web, 환경변수 WEB_DB_URL)
+- [x] P4 웹 뼈대: Vercel 배포 https://law-relation.vercel.app (공개, Root Directory=web, 환경변수 WEB_DB_URL)
+- [ ] web_reader 비밀번호 교체(채팅에 노출됨, 읽기 전용)
 - [ ] 큰 법령 관계도 미리 만들어 두기(지방자치법 첫 응답 약 18초, 조례 피인용 3.5만 건 디스크 읽기)
 - [ ] 대시보드·검토 큐·엑셀 다운로드
 - [ ] 매일 증분 수집, Vercel 감시자, 알림
