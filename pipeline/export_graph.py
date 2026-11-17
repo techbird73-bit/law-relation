@@ -67,7 +67,7 @@ def build(conn, name: str) -> dict:
         sql = REL_SQL.format(incoming=incoming, mine=mine, other=other, other_law=other_law, snip=SNIP_OTHER)
         rows += [dict(zip(COLS, t)) for t in conn.execute(sql, (law_ids,)).fetchall()]
     others, edges = {}, []
-    ordin = defaultdict(lambda: {"count": 0, "orgs": set(), "examples": []})
+    ordin = defaultdict(lambda: {"count": 0, "orgs": {}, "examples": []})
     for r in rows:
         own = id_of.get(r["mine"])
         if own not in arts:
@@ -76,7 +76,8 @@ def build(conn, name: str) -> dict:
         if r["o_source"] == "ordin":  # 자치법규는 조문마다 한 묶음(표준조례 묶음 방침)
             b = ordin[(own, kind)]
             b["count"] += 1
-            b["orgs"].add(r["o_authority"])
+            # 지자체마다 이어진 조례 조문 하나를 기억해 화면에서 그 본문을 열 수 있게 한다
+            b["orgs"].setdefault(r["o_authority"], [r["o_law"], r["o_key"], f"{r['o_name']} {label(r['o_key'], r['o_jo'], r['o_branch'])}"] if r["o_key"] else None)
             if len(b["examples"]) < 6:
                 b["examples"].append(f"{r['o_name']} {label(r['o_key'], r['o_jo'], r['o_branch'])}")
             continue
@@ -98,7 +99,8 @@ def build(conn, name: str) -> dict:
                       "method": r["method"], "note": r["note"], "text": r["dst_text"],
                       "evidence": (r["evidence"] or "")[:200]})
     bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "orgs": len(b["orgs"]),
-                "examples": b["examples"], "org_names": sorted(b["orgs"])[:40]} for (own, kind), b in ordin.items()]
+                "examples": b["examples"], "org_names": sorted(b["orgs"], key=str)[:40],
+                "org_refs": [b["orgs"][o] for o in sorted(b["orgs"], key=str)[:40]]} for (own, kind), b in ordin.items()]
     return {"system": name, "cut_marked": True, "laws": list(laws.values()),
             "articles": {f"a:{k[0]}:{k[1]}": v for k, v in arts.items()}, "others": others,
             "edges": edges, "ordin_bundles": bundles}

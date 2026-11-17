@@ -191,6 +191,9 @@ mark.hl { background: none; color: #0b57d0; font-weight: 700; }
 .tag { display: inline-block; font-size: .72rem; padding: 0 6px; border-radius: 4px; color: var(--panel); margin-right: 6px; }
 .evi { color: var(--muted); font-size: .78rem; margin-top: 2px; }
 .orgs { font-size: .85rem; line-height: 1.6; margin: 6px 0; }
+/* 지자체 이름 버튼: 누르면 그 조례 본문 */
+.orgs .org { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.orgs .org[aria-pressed="true"] { font-weight: 700; text-decoration: none; }
 @media (max-width: 900px) {
   .graph-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px 60vh auto; }
 }

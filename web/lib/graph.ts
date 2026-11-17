@@ -12,7 +12,9 @@ export type Edge = {
   from: string; to: string | null; kind: string; necessity: string | null; method: string;
   note: string | null; text: string | null; evidence: string;
 };
-export type Bundle = { from: string; kind: string; count: number; orgs: number; examples: string[]; org_names: string[] };
+// org_refs[i]: org_names[i] 지자체의 이어진 조례 조문 하나 [법령id, 조문키, 이름](화면에서 본문을 연다)
+export type OrgRef = [number, string, string] | null;
+export type Bundle = { from: string; kind: string; count: number; orgs: number; examples: string[]; org_names: string[]; org_refs?: OrgRef[] };
 export type Graph = {
   system: string; cut_marked?: boolean; laws: Law[]; articles: Record<string, Art>; others: Record<string, Art>;
   edges: Edge[]; ordin_bundles: Bundle[];
@@ -76,7 +78,7 @@ export async function buildGraph(name: string): Promise<Graph | null> {
 
   const others: Record<string, Art> = {};
   const edges: Edge[] = [];
-  const ordin = new Map<string, { own: string; kind: string; count: number; orgs: Set<string>; examples: string[] }>();
+  const ordin = new Map<string, { own: string; kind: string; count: number; orgs: Map<string, OrgRef>; examples: string[] }>();
   for (const r of rows) {
     const own = idOf.get(r.mine);
     if (!own || !arts.has(own)) continue;
@@ -84,9 +86,12 @@ export async function buildGraph(name: string): Promise<Graph | null> {
     const from = `a:${own}`;
     if (r.o_source === "ordin") { // 자치법규는 조문마다 한 묶음(표준조례 묶음 방침)
       const k = `${own}|${kind}`;
-      const b = ordin.get(k) ?? { own, kind, count: 0, orgs: new Set<string>(), examples: [] };
+      const b = ordin.get(k) ?? { own, kind, count: 0, orgs: new Map<string, OrgRef>(), examples: [] };
       b.count += 1;
-      b.orgs.add(r.o_authority ?? "");
+      const org = r.o_authority ?? "";
+      if (!b.orgs.has(org)) {
+        b.orgs.set(org, r.o_key && r.o_law != null ? [r.o_law, r.o_key, `${r.o_name} ${joLabel(r.o_jo, r.o_branch, r.o_key)}`] : null);
+      }
       if (b.examples.length < 6) b.examples.push(`${r.o_name} ${joLabel(r.o_jo, r.o_branch, r.o_key ?? "")}`);
       ordin.set(k, b);
       continue;
@@ -107,10 +112,11 @@ export async function buildGraph(name: string): Promise<Graph | null> {
       evidence: (r.evidence ?? "").slice(0, 200) });
   }
   const ko = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // Python sorted()와 같은 코드값 순서
-  const ordin_bundles: Bundle[] = [...ordin.values()].map((b) => ({
-    from: `a:${b.own}`, kind: b.kind, count: b.count, orgs: b.orgs.size, examples: b.examples,
-    org_names: [...b.orgs].sort(ko).slice(0, 40),
-  }));
+  const ordin_bundles: Bundle[] = [...ordin.values()].map((b) => {
+    const names = [...b.orgs.keys()].sort(ko).slice(0, 40);
+    return { from: `a:${b.own}`, kind: b.kind, count: b.count, orgs: b.orgs.size, examples: b.examples,
+      org_names: names, org_refs: names.map((n) => b.orgs.get(n) ?? null) };
+  });
   const articles: Record<string, Art> = {};
   arts.forEach((v, k) => { articles[`a:${k}`] = v; });
   return { system: baseName(name), cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles };

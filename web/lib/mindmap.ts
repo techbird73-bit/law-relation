@@ -555,18 +555,27 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     wireSel();
   }
   // 자치법규 묶음: 어느 지자체가 이 조문과 이어졌는지(지자체 이름은 앞 40곳, 예시 조례는 6개까지 담겨 있다)
-  const orgList = (b: any) => `<p class="orgs">${b.org_names.map(esc).join(" · ")}${b.orgs > b.org_names.length ? ` 외 ${(b.orgs - b.org_names.length).toLocaleString()}곳` : ""}</p>`;
+  // 지자체 이름은 org_refs가 있으면 버튼이 되고, 누르면 그 지자체 조례 본문을 아래 칸에 보여 준다
+  const orgList = (b: any) => `<p class="orgs">${b.org_names.map((n: string, i: number) => b.org_refs?.[i]
+    ? `<button type="button" class="org" data-org="${i}">${esc(n)}</button>` : `<span>${esc(n)}</span>`).join(" · ")}${
+    b.orgs > b.org_names.length ? ` 외 ${(b.orgs - b.org_names.length).toLocaleString()}곳` : ""}</p>`;
+  const ordinHint = `<p class="hint">자치법규는 지자체마다 비슷한 조례가 많아 조문마다 한 묶음으로 보여 줍니다. 위에서 지자체 이름을 누르면 그 조례 본문이 여기에 나옵니다.</p>`;
   function selectOrdin(kind: string) {
     if (!shown) return;
     const b = shown.bundles.find((x) => x.kind === kind);
     if (!b) return;
     selRef = "b:" + kind;
     $("d-sel").innerHTML = `<h4>선택한 자치법규</h4><h3>자치법규 ${b.count.toLocaleString()}건 · ${esc(kind)}</h3>
-      <div class="law">${b.orgs.toLocaleString()}개 지자체</div>${orgList(b)}
+      <div class="law">${b.orgs.toLocaleString()}개 지자체${b.org_refs ? " · 이름을 누르면 조례 본문" : ""}</div>${orgList(b)}
       <p class="sel-acts">${backBtn}</p>`;
-    $("d-why").innerHTML = `<h4>사유 · 예시 조례</h4>${bundleLine(b)}
-      <p class="hint">자치법규는 지자체마다 비슷한 조례가 많아 조문마다 한 묶음으로 보여 줍니다. 예시는 6개까지입니다.</p>`;
+    $("d-why").innerHTML = `<h4>사유 · 예시 조례</h4>${bundleLine(b)}${ordinHint}`;
     wireSel();
+    $("d-sel").querySelectorAll<HTMLButtonElement>("button.org").forEach((btn) => btn.addEventListener("click", () => {
+      $("d-sel").querySelectorAll("button.org").forEach((x) => x.setAttribute("aria-pressed", String(x === btn)));
+      const i = +btn.dataset.org!, ref = b.org_refs![i]!;
+      $("d-why").innerHTML = `<h4>조례 본문</h4><h3>${esc(ref[2])}</h3><div class="law">${esc(b.org_names[i])}</div>
+        ${textBox({ law: ref[0], key: ref[1], text: "", cut: true }, 0, [])}${bundleLine(b)}`;
+    }));
   }
   function showOrdinAll(kind: string) {
     const bs = D.ordin_bundles.filter((b) => b.kind === kind).sort((x, y) => y.count - x.count);
