@@ -1,10 +1,11 @@
-// 모든 화면의 공통 틀: 글꼴, 상단 머리글, 판정 결과 안내
+// 모든 화면의 공통 틀: 글꼴, 상단 머리글(LawGraph 로고·표어)
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
+import { LogoMark, Wordmark } from "./Logo";
 
 export const metadata: Metadata = {
-  title: "연관법조문 관계도",
+  title: "LawGraph 로그래프",
   description: "법조문을 고칠 때 함께 살펴볼 연관 조문을 관계도로 보여 줍니다.",
 };
 
@@ -20,8 +21,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <nav className="topbar">
-          <Link href="/" className="brand">연관법조문 관계도</Link>
-          <span className="sub">유사제도·유사규정은 AI 판정 결과로, 과대평가가 섞여 있을 수 있습니다.</span>
+          <Link href="/" className="brand" aria-label="LawGraph 로그래프 첫 화면">
+            <LogoMark />
+            <Wordmark />
+          </Link>
+          <span className="tagline">대한민국 법령·규칙을 단숨에 잇다.</span>
         </nav>
         {children}
       </body>
