@@ -29,6 +29,10 @@ a { color: var(--accent); }
 .brand:focus-visible { outline: 2px solid #7fb0f0; outline-offset: 4px; border-radius: 6px; }
 .wordmark { font-family: var(--font-head); font-size: 1.3rem; font-weight: 600; letter-spacing: -.01em; line-height: 1; white-space: nowrap; }
 .wordmark b { font-weight: 700; color: var(--logo-a); }
+/* Kor 꼬리표: 태극의 빨강·파랑을 이은 작은 띠 */
+.wordmark .kor { display: inline-block; margin-right: 5px; padding: 3px 6px 2px; border-radius: 5px; font-size: .62em; font-weight: 700;
+  letter-spacing: .06em; line-height: 1; vertical-align: .32em; color: #fff; background: linear-gradient(120deg, #cd2e3a 0 48%, #0047a0 52% 100%);
+  box-shadow: 0 1px 0 rgba(255,255,255,.25) inset; }
 .wordmark small { margin-left: 8px; font-size: .72rem; font-weight: 500; letter-spacing: .08em; opacity: .7; vertical-align: middle; }
 .tagline { font-size: .86rem; letter-spacing: .02em; color: #b9c8de; padding-left: 18px; border-left: 1px solid rgb(255 255 255 / .2); }
 @media (max-width: 560px) { .tagline { padding-left: 0; border-left: 0; } }

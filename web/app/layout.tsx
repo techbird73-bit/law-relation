@@ -5,7 +5,7 @@ import "./globals.css";
 import { LogoMark, Wordmark } from "./Logo";
 
 export const metadata: Metadata = {
-  title: "LawGraph 로그래프",
+  title: "KorLawGraph 로그래프",
   description: "법조문을 고칠 때 함께 살펴볼 연관 조문을 관계도로 보여 줍니다.",
 };
 
@@ -21,7 +21,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <nav className="topbar">
-          <Link href="/" className="brand" aria-label="LawGraph 로그래프 첫 화면">
+          <Link href="/" className="brand" aria-label="KorLawGraph 로그래프 첫 화면">
             <LogoMark />
             <Wordmark />
           </Link>
