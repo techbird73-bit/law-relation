@@ -323,31 +323,34 @@ def submit(limit: float):
     import psycopg
     from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
     from anthropic.types.messages.batch_create_params import Request
-    if STATE.exists():
-        print("이미 제출한 배치가 있다:", STATE, flush=True)
-        return
+    # 제출 상태를 배치마다 저장한다. 중간에 끊기면(2026-11-17 첫 실행이 두 번째 배치에서 시간 초과) 다음 실행이 이어서 보낸다
+    state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"batches": [], "next": 0, "version": VERSION}
     with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
         conn.execute("set statement_timeout = 0")
         arts = all_articles(conn)
     seen = done_ids()
     todo = [a for a in arts if a["id"] not in seen]
-    c = jb.client()
+    if state.get("total") and state["total"] != len(todo):
+        print(f"대상 수가 처음 제출 때({state['total']:,})와 달라 이어서 보낼 수 없다: {len(todo):,}", flush=True)
+        return
+    c = jb.client().with_options(timeout=900, max_retries=4)
     sample = todo[:: max(1, len(todo) // 40)][:40]
     tin = sum(c.messages.count_tokens(model=jb.MODEL, system=SYSTEM, messages=[
         {"role": "user", "content": article_text(a)}]).input_tokens for a in sample) / max(1, len(sample))
     est = len(todo) * (tin * jb.PRICE[0] + 110 * jb.PRICE[1]) / 1e6 * 0.5
-    print(f"대상 조문 {len(todo):,}, 요청당 입력 약 {tin:,.0f}토큰 → 배치 금액 약 ${est:.2f}", flush=True)
+    print(f"대상 조문 {len(todo):,}, 요청당 입력 약 {tin:,.0f}토큰 → 배치 금액 약 ${est:.2f}, 이미 제출 {state['next']:,}", flush=True)
     if est > limit:
         print(f"상한 ${limit}를 넘어 제출하지 않는다", flush=True)
         return
-    ids = []
-    for b in range(0, len(todo), jb.BATCH_SIZE):
+    state["total"] = len(todo)
+    for b in range(state["next"], len(todo), jb.BATCH_SIZE):
         part = todo[b:b + jb.BATCH_SIZE]
         batch = c.messages.batches.create(requests=[
             Request(custom_id=f"a{a['id']}", params=MessageCreateParamsNonStreaming(**full_params(article_text(a)))) for a in part])
-        ids.append(batch.id)
-        print(f"배치 제출 {batch.id}: {len(part):,}", flush=True)
-    STATE.write_text(json.dumps({"batches": ids, "version": VERSION}), encoding="utf-8")
+        state["batches"].append(batch.id)
+        state["next"] = b + len(part)
+        STATE.write_text(json.dumps(state), encoding="utf-8")
+        print(f"배치 제출 {batch.id}: {len(part):,} (누적 {state['next']:,})", flush=True)
 
 
 def collect():
