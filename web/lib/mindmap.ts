@@ -221,11 +221,12 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const SRC_COLOR: Record<string, string> = { law: "own", admrul: "whole", ordin: "ordin" };
   const srcOf = (lid: number) => (SRC_ORDER.includes((LAWS[lid] || {}).source) ? LAWS[lid].source : "law");
   const authOf = (lid: number) => (LAWS[lid] || {}).authority || "소관 미상";
-  const leafCount = (n: any): number => (n.children.length ? n.children.reduce((s: number, c: any) => s + leafCount(c), 0) : 1);
+  // 가지·소관기관 옆 숫자는 관계 수다. 잎이 여러 관계를 묶었으면 rel에 그 수를 둔다(개요의 법령 마디, 조문 중심의 합친 잎)
+  const leafCount = (n: any): number => (n.children.length ? n.children.reduce((s: number, c: any) => s + leafCount(c), 0) : n.rel ?? 1);
 
   // 소관기관 → 법령 → 잎. items는 {law, leaf}(leaf가 없으면 법령이 잎), lawLabel은 법령 마디 이름, pre는 가지별 id 머리
   // 같은 가지 안에서는 법령 → 행정규칙 → 자치법규 순으로 묶고, 묶음마다 점선 상자를 친다(2026-11-17 사용자 요청)
-  function groupTree(items: { law: number; leaf?: any }[], lawLabel: (lid: number) => string, pre: string) {
+  function groupTree(items: { law: number; leaf?: any }[], lawLabel: (lid: number) => string, pre: string, lawRel?: (lid: number) => number) {
     const auths = new Map<string, Map<number, any[]>>();
     items.forEach(({ law, leaf }) => {
       const an = srcOf(law) + "|" + authOf(law);
@@ -239,7 +240,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       const [src, an] = key.split("|");
       const a = node(`A:${pre}:${src}:${an}`, an, "auth", { grp: src });
       a.children = [...auths.get(key)!.keys()].sort((x, y) => ko(lawName(x), lawName(y))).map((lid) => {
-        const n = node(`L:${pre}:${lid}`, lawLabel(lid), "law", { law: lid });
+        const n = node(`L:${pre}:${lid}`, lawLabel(lid), "law", { law: lid, ...(lawRel ? { rel: lawRel(lid) } : {}) });
         if (LAWS[lid] && LAWS[lid].own) n.cls += " own";
         n.children = auths.get(key)!.get(lid)!.sort((p, q) => (p.sort < q.sort ? -1 : p.sort > q.sort ? 1 : 0));
         return n;
@@ -329,7 +330,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     });
     const branches: Record<string, any[]> = {};
     Object.entries(per).forEach(([k, m]) => {
-      branches[k] = groupTree(Object.keys(m).map((ol) => ({ law: +ol })), (lid) => `${lawName(lid)} · ${m[lid].toLocaleString()}`, k);
+      branches[k] = groupTree(Object.keys(m).map((ol) => ({ law: +ol })), (lid) => `${lawName(lid)} · ${m[lid].toLocaleString()}`, k, (lid) => m[lid]);
     });
     if (on["자치법규"]) {
       const byKind: Record<string, number> = {};
@@ -338,14 +339,17 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         const s = sideOf(k);
         const last = branches[s][branches[s].length - 1];
         const label = `자치법규 ${byKind[k].toLocaleString()}건 · ${k}`;
-        if (last && last.id === `A:${s}:자치법규`) last.children.push(node(`O:${s}:${last.children.length}`, label, "leaf", { cls: "leaf k-ordin", kind: "자치법규" }));
-        else branches[s].push(ordinBranch(s, [[label, {}]]));
+        if (last && last.id === `A:${s}:자치법규`) last.children.push(node(`O:${s}:${last.children.length}`, label, "leaf", { cls: "leaf k-ordin", kind: "자치법규", rel: byKind[k] }));
+        else branches[s].push(ordinBranch(s, [[label, { rel: byKind[k] }]]));
       });
     }
     const r = makeRoot(`${D.system} 체계`, branches);
     prepareFold("", r, true);
     draw(layoutTree(r), keep);
-    $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용) · 숫자 = 관계 수 · 소관기관을 누르면 펼치고 접어요";
+    // 개요는 다른 법령과의 관계만 그린다. 같은 체계 안 관계 수는 따로 알려 탭 숫자와 맞춰 볼 수 있게 한다
+    const inner = edgeCount(visibleEdges().filter((e) => !!e.to && !!D.articles[e.to]));
+    $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용) · 숫자 = 관계 수" +
+      (inner ? ` · 같은 체계 안 관계 ${inner.toLocaleString()}개는 조문을 고르면 보여요` : "") + " · 소관기관을 누르면 펼치고 접어요";
     showOverviewDetail(perLaw);
     drawList(search.value.trim());
   }
@@ -365,8 +369,9 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       const side = sideOf(e.kind);
       const law = D.articles[other] ? D.articles[other].law : D.others[other] ? D.others[other].law : +other.slice(2);
       const k = side + "|" + other;
-      const L = leaves.get(k) || { side, ref: other, law, kinds: new Set<string>(), nec: null };
+      const L = leaves.get(k) || { side, ref: other, law, kinds: new Set<string>(), nec: null, n: 0 };
       L.kinds.add(e.kind);
+      L.n++;
       if ((NEC[e.necessity ?? ""] || 0) > (NEC[L.nec] || 0)) L.nec = e.necessity;
       leaves.set(k, L);
     });
@@ -379,7 +384,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       const sort = !art ? "" : key.startsWith("tbl:") ? "~" + key : key || "}";
       const ecls = [L.nec === "하" ? "weak" : "", kinds.length === 1 && kinds[0] === "동반개정이력" ? "coamend" : "", "leafedge"].join(" ").trim();
       items[L.side].push({ law: L.law, leaf: node(`${L.side}|${L.ref}`, `${name} · ${kinds.join("·")}`, "leaf",
-        { ref: L.ref, sort, kind: kinds[0], cls: `leaf k-${KIND_COLOR[kinds[0]] || "e-internal"}`, ecls,
+        { ref: L.ref, rel: L.n, sort, kind: kinds[0], cls: `leaf k-${KIND_COLOR[kinds[0]] || "e-internal"}`, ecls,
           ew: L.nec === "상" ? 4 : L.nec === "중" ? 3 : 1.8 }) });
     });
     const branches: Record<string, any[]> = {};
