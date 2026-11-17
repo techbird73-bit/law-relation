@@ -3,6 +3,7 @@
 import cytoscape from "cytoscape";
 import type { Graph } from "./graph";
 import { baseName } from "./labels";
+import { TAB_HELP } from "./tabHelp";
 
 export function mount(root: HTMLElement, D: Graph): () => void {
   const $ = (id: string) => root.querySelector("#" + id) as HTMLElement;
@@ -61,8 +62,54 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       render();
     });
     tabBtns.push(b);
-    tabs.appendChild(b);
+    // 탭 오른쪽 물음표: 누르면 용어 풀이 풍선을 연다
+    const wrap = document.createElement("span");
+    wrap.className = "tabwrap";
+    wrap.setAttribute("role", "presentation");
+    const q = document.createElement("button");
+    q.type = "button";
+    q.className = "help";
+    q.textContent = "?";
+    q.setAttribute("aria-label", `${g} 설명`);
+    q.setAttribute("aria-expanded", "false");
+    q.addEventListener("click", (ev) => { ev.stopPropagation(); toggleHelp(g, q); });
+    wrap.append(b, q);
+    tabs.appendChild(wrap);
   });
+  // 풍선 도움말 하나를 같이 쓴다. 바깥을 누르거나 Esc를 누르면 닫는다
+  const pop = document.createElement("div");
+  pop.className = "helppop";
+  pop.setAttribute("role", "dialog");
+  pop.hidden = true;
+  root.appendChild(pop);
+  let popFor: HTMLButtonElement | null = null;
+  function closeHelp() {
+    pop.hidden = true;
+    popFor?.setAttribute("aria-expanded", "false");
+    popFor = null;
+  }
+  function toggleHelp(g: string, btn: HTMLButtonElement) {
+    if (popFor === btn) return closeHelp();
+    closeHelp();
+    const h = TAB_HELP[g];
+    if (!h) return;
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+    pop.innerHTML = `<b>${esc(g)}</b><p>${esc(h.def)}</p><p class="ex"><span>예</span>${esc(h.ex)}</p>` +
+      (h.note ? `<p class="note">${esc(h.note)}</p>` : "");
+    pop.setAttribute("aria-label", `${g} 설명`);
+    pop.hidden = false;
+    const r = btn.getBoundingClientRect(), w = Math.min(340, innerWidth - 32);
+    pop.style.width = w + "px";
+    pop.style.left = Math.max(16, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 16)) + "px";
+    pop.style.top = r.bottom + 8 + "px";
+    btn.setAttribute("aria-expanded", "true");
+    popFor = btn;
+  }
+  const onDocClick = (ev: MouseEvent) => { if (popFor && !pop.contains(ev.target as Node)) closeHelp(); };
+  const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && popFor) { const b = popFor; closeHelp(); b.focus(); } };
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onKey);
+  window.addEventListener("scroll", closeHelp, true);
   const filters = $("filters");
   filters.innerHTML = "";
   // 필요도 '하'(약한 유사 관계)는 처음에 숨기고 필요할 때 켠다
@@ -145,29 +192,40 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       { selector: "edge.weak", style: { "line-style": "dashed" } },
       { selector: "edge.coamend", style: { "line-style": "dotted" } },
       { selector: "node:selected", style: { "border-width": 3, "border-color": css("accent") } },
+      { selector: "node.grp", style: { shape: "round-rectangle", "background-opacity": 0.04, "border-width": 1.5, "border-style": "dashed",
+        padding: 12, label: "data(label)", "text-valign": "top", "text-halign": "center", "text-margin-y": -4, "font-size": 12,
+        "font-weight": 700, width: "auto", height: "auto" } },
+      ...Object.values(SRC_COLOR).map((c) => ({ selector: `node.grp-${c}`, style: { "border-color": css(c), color: css(c), "background-color": css(c) } })),
     ];
   }
   const visibleEdges = () => D.edges.filter((e) => on[KIND_GROUP[e.kind]] && (on["하"] || e.necessity !== "하"));
   const node = (id: string, label: string, base: string, extra: any = {}): any => ({ id, label, base, cls: base, children: [], ...extra });
+  const SRC_ORDER = ["law", "admrul", "ordin"];
+  const SRC_LABEL: Record<string, string> = { law: "법령(법률·시행령·시행규칙)", admrul: "행정규칙(고시·훈령·예규)", ordin: "자치법규(조례·규칙)" };
+  const SRC_COLOR: Record<string, string> = { law: "own", admrul: "whole", ordin: "ordin" };
+  const srcOf = (lid: number) => (SRC_ORDER.includes((LAWS[lid] || {}).source) ? LAWS[lid].source : "law");
   const authOf = (lid: number) => (LAWS[lid] || {}).authority || "소관 미상";
   const leafCount = (n: any): number => (n.children.length ? n.children.reduce((s: number, c: any) => s + leafCount(c), 0) : 1);
 
   // 소관기관 → 법령 → 잎. items는 {law, leaf}(leaf가 없으면 법령이 잎), lawLabel은 법령 마디 이름, pre는 가지별 id 머리
+  // 같은 가지 안에서는 법령 → 행정규칙 → 자치법규 순으로 묶고, 묶음마다 점선 상자를 친다(2026-11-17 사용자 요청)
   function groupTree(items: { law: number; leaf?: any }[], lawLabel: (lid: number) => string, pre: string) {
     const auths = new Map<string, Map<number, any[]>>();
     items.forEach(({ law, leaf }) => {
-      const an = authOf(law);
+      const an = srcOf(law) + "|" + authOf(law);
       if (!auths.has(an)) auths.set(an, new Map());
       const laws = auths.get(an)!;
       if (!laws.has(law)) laws.set(law, []);
       if (leaf) laws.get(law)!.push(leaf);
     });
-    return [...auths.keys()].sort(ko).map((an) => {
-      const a = node(`A:${pre}:${an}`, an, "auth");
-      a.children = [...auths.get(an)!.keys()].sort((x, y) => ko(lawName(x), lawName(y))).map((lid) => {
+    const order = (k: string) => SRC_ORDER.indexOf(k.split("|")[0]);
+    return [...auths.keys()].sort((x, y) => order(x) - order(y) || ko(x, y)).map((key) => {
+      const [src, an] = key.split("|");
+      const a = node(`A:${pre}:${src}:${an}`, an, "auth", { grp: src });
+      a.children = [...auths.get(key)!.keys()].sort((x, y) => ko(lawName(x), lawName(y))).map((lid) => {
         const n = node(`L:${pre}:${lid}`, lawLabel(lid), "law", { law: lid });
         if (LAWS[lid] && LAWS[lid].own) n.cls += " own";
-        n.children = auths.get(an)!.get(lid)!.sort((p, q) => (p.sort < q.sort ? -1 : p.sort > q.sort ? 1 : 0));
+        n.children = auths.get(key)!.get(lid)!.sort((p, q) => (p.sort < q.sort ? -1 : p.sort > q.sort ? 1 : 0));
         return n;
       });
       return a;
@@ -184,10 +242,15 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   }
 
   function layoutTree(rootNode: any) {
-    const rows = (n: any): number => (collapsed.has(n.id) || !n.children.length ? 1 : n.children.reduce((s: number, c: any) => s + rows(c), 0));
+    const grpBreaks = (n: any) => n.children.filter((c: any, i: number) => i && c.grp !== n.children[i - 1].grp).length;
+    const rows = (n: any): number => (collapsed.has(n.id) || !n.children.length ? 1
+      : n.children.reduce((s: number, c: any) => s + rows(c), 0) + (n.base === "hub" ? 2 * grpBreaks(n) : 0));
+    const groups = new Map<string, string>(); // 상자 id → 법령 종류
     const vis: any[] = [], maxW: Record<number, number> = {};
     rootNode.depth = 0; rootNode.y = 0; rootNode.w = textW(rootNode.label, "center"); vis.push(rootNode);
-    function walk(n: any, depth: number, side: number, top: number) {
+    function walk(n: any, depth: number, side: number, top: number, box?: string) {
+      if (n.base === "auth" && n.grp) { box = `G:${n.id.split(":")[1]}:${n.grp}`; groups.set(box, n.grp); }
+      n.box = box;
       if (n.base === "auth") {
         const c = leafCount(n);
         n.label = collapsed.has(n.id) ? `▸ ${n.label} (${c.toLocaleString()})` : `▾ ${n.label}`;
@@ -198,20 +261,24 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       vis.push(n);
       if (collapsed.has(n.id) || !n.children.length) { n.y = top + ROW / 2; return; }
       let y = top;
-      n.children.forEach((c: any) => { walk(c, depth + 1, side, y); y += rows(c) * ROW; });
+      n.children.forEach((c: any, i: number) => {
+        if (n.base === "hub" && i && c.grp !== n.children[i - 1].grp) y += 2 * ROW; // 묶음 상자 사이 두 줄 띄움(상자 여백·제목이 겹치지 않게)
+        walk(c, depth + 1, side, y, box); y += rows(c) * ROW;
+      });
       n.y = (n.children[0].y + n.children[n.children.length - 1].y) / 2;
     }
     [1, -1].forEach((side) => {
       const part = rootNode.children.filter((h: any) => h.side === side);
-      let y = -(part.reduce((s: number, c: any) => s + rows(c), 0) + part.length - 1) * ROW / 2;
-      part.forEach((c: any) => { walk(c, 1, side, y); y += (rows(c) + 1) * ROW; }); // 가지 사이 한 줄 띄움
+      let y = -(part.reduce((s: number, c: any) => s + rows(c), 0) + 2 * (part.length - 1)) * ROW / 2;
+      part.forEach((c: any) => { walk(c, 1, side, y); y += (rows(c) + 2) * ROW; }); // 가지 사이 두 줄 띄움
     });
     const col: Record<number, number> = { 1: rootNode.w / 2 + CENTER_GAP };
     for (let d = 2; maxW[d]; d++) col[d] = col[d - 1] + maxW[d - 1] + GAP;
     const els: any[] = [];
+    groups.forEach((src, id) => els.push({ data: { id, label: SRC_LABEL[src] }, classes: `grp grp-${SRC_COLOR[src]}`, selectable: false }));
     vis.forEach((n) => {
       const x = n.depth ? n.side * (col[n.depth] + n.w / 2) : 0;
-      els.push({ data: { id: n.id, label: n.label, w: n.w, tw: n.w - 16, ref: n.ref, law: n.law }, position: { x, y: n.y }, classes: n.cls });
+      els.push({ data: { id: n.id, label: n.label, w: n.w, tw: n.w - 16, ref: n.ref, law: n.law, parent: n.box }, position: { x, y: n.y }, classes: n.cls });
       if (collapsed.has(n.id)) return;
       n.children.forEach((c: any) => els.push({ data: { id: "E" + c.id, source: n.id, target: c.id, kind: c.kind, w: c.ew || 1.3 },
         classes: c.ecls || "" }));
@@ -229,7 +296,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
 
   // 자치법규 묶음은 각 가지 맨 아래 '자치법규(지자체)' 소관기관 자리에 둔다
   function ordinBranch(pre: string, items: [string, any][]) {
-    const br = node(`A:${pre}:자치법규`, "자치법규(지자체)", "auth");
+    const br = node(`A:${pre}:자치법규`, "자치법규(지자체)", "auth", { grp: "ordin" });
     br.children = items.map(([label, extra], i) => node(`O:${pre}:${i}`, label, "leaf", { cls: "leaf k-ordin", kind: "자치법규", ...extra }));
     return br;
   }
@@ -425,6 +492,10 @@ export function mount(root: HTMLElement, D: Graph): () => void {
 
   return () => {
     window.removeEventListener("hashchange", render);
+    document.removeEventListener("click", onDocClick);
+    document.removeEventListener("keydown", onKey);
+    window.removeEventListener("scroll", closeHelp, true);
+    pop.remove();
     mq.removeEventListener("change", restyle);
     search.removeEventListener("input", onSearch);
     $("foldall").removeEventListener("click", onFoldAll);
