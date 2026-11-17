@@ -74,7 +74,9 @@
 - [x] P4 웹 뼈대: 읽기 전용 DB 계정(web_reader)·GitHub push
 - [x] P4 웹 뼈대: Vercel 배포 https://law-relation.vercel.app (공개, Root Directory=web, 환경변수 WEB_DB_URL)
 - [ ] web_reader 비밀번호 교체(채팅에 노출됨, 읽기 전용)
-- [ ] 큰 법령 관계도 미리 만들어 두기(지방자치법 첫 응답 약 18초, 조례 피인용 3.5만 건 디스크 읽기)
+- [x] 큰 법령 관계도 미리 만들기 장치(graph_cache, build_graph_cache.py, 웹 연결)
+- [ ] 판정 적재 뒤 관계 2,000건 이상 체계 전부 미리 만들기
+- [ ] 다른 부처 유사제도 판정(배치 제출 $65.67) → 수집·적재 → 기관 자체 조항 판별(비용 승인 후)
 - [ ] 대시보드·검토 큐·엑셀 다운로드
 - [ ] 매일 증분 수집, Vercel 감시자, 알림
 - [ ] 시행예정 법령 수집(개발 마친 뒤): lawSearch `target=eflaw&nw=2`(실측 973건), 본문 `lawService target=eflaw&MST&efYd`. 같은 법령의 현행본과 구분 표시 필요. 행정규칙·자치법규는 지원 여부 미확인
