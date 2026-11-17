@@ -47,5 +47,10 @@ class JudgeBatchTest(unittest.TestCase):
         self.assertEqual(len(list(jb.relation_rows(cache))), 1)
 
 
+    def test_no_nul(self):
+        self.assertEqual(jb.no_nul(json.dumps({"근거": "가\x00나"}, ensure_ascii=False)), '{"근거": "가나"}')
+        self.assertEqual(jb.no_nul("가\x00나"), "가나")
+        self.assertIsNone(jb.no_nul(None))
+
 if __name__ == "__main__":
     unittest.main()

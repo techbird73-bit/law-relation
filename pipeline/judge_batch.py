@@ -254,6 +254,11 @@ def relation_rows(cache: dict[str, dict]):
         yield row
 
 
+def no_nul(s: str | None) -> str | None:
+    """Postgres text·jsonb는 NUL 문자를 받지 않는다. 응답에 드물게 섞여(2026-11-17 다른 부처 판정 1건) 적재가 통째로 실패했다."""
+    return s.replace("\x00", "").replace("\\u0000", "") if s else s  # 원문 NUL과 JSON 안의 \u0000 표기 둘 다
+
+
 def load_db(scope: str):
     """이번 범위의 판정을 llm_judgments·relations에 넣는다. 같은 열쇠의 이전 행은 지우고 다시 넣어 여러 번 돌려도 안전하다."""
     import psycopg
@@ -277,7 +282,7 @@ def load_db(scope: str):
                           "input_tokens, output_tokens) from stdin") as cp:
                 for k, v in mine.items():
                     cp.write_row((k, v["src_hash"], v["dst_hash"], v["prompt"], v["model"],
-                                  json.dumps(v["result"], ensure_ascii=False), v["tokens"][0], v["tokens"][1]))
+                                  no_nul(json.dumps(v["result"], ensure_ascii=False)), v["tokens"][0], v["tokens"][1]))
             n = 0
             with cur.copy("copy relations (src_article_id, dst_article_id, dst_law_id, dst_text, type, scope, granularity, "
                           "method, score, necessity, rationale, judge_key) from stdin") as cp:
@@ -288,7 +293,7 @@ def load_db(scope: str):
                         continue
                     r = v["result"]
                     cp.write_row((s, d, dl, None, r["유형"], "외부", "조문", "LLM", v["본문유사도"],
-                                  r["필요도"] or None, r["근거"] or None, v["judge_key"]))
+                                  r["필요도"] or None, no_nul(r["근거"]) or None, v["judge_key"]))
                     n += 1
         conn.commit()
     print(f"적재: 판정 {len(mine):,}, 관계 {n:,}", flush=True)
