@@ -190,6 +190,7 @@ mark.hl { background: none; color: #0b57d0; font-weight: 700; }
 .rel b { font-weight: 600; }
 .tag { display: inline-block; font-size: .72rem; padding: 0 6px; border-radius: 4px; color: var(--panel); margin-right: 6px; }
 .evi { color: var(--muted); font-size: .78rem; margin-top: 2px; }
+.orgs { font-size: .85rem; line-height: 1.6; margin: 6px 0; }
 @media (max-width: 900px) {
   .graph-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px 60vh auto; }
 }

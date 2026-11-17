@@ -295,7 +295,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     groups.forEach((src, id) => els.push({ data: { id, label: SRC_LABEL[src] }, classes: `grp grp-${SRC_COLOR[src]}`, selectable: false }));
     vis.forEach((n) => {
       const x = n.depth ? n.side * (col[n.depth] + n.w / 2) : 0;
-      els.push({ data: { id: n.id, label: n.label, w: n.w, tw: n.w - 16, ref: n.ref, law: n.law, parent: n.box }, position: { x, y: n.y }, classes: n.cls });
+      els.push({ data: { id: n.id, label: n.label, w: n.w, tw: n.w - 16, ref: n.ref, law: n.law, bk: n.bk, parent: n.box }, position: { x, y: n.y }, classes: n.cls });
       if (collapsed.has(n.id)) return;
       n.children.forEach((c: any) => els.push({ data: { id: "E" + c.id, source: n.id, target: c.id, kind: c.kind, w: c.ew || 1.3 },
         classes: c.ecls || "" }));
@@ -339,8 +339,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         const s = sideOf(k);
         const last = branches[s][branches[s].length - 1];
         const label = `자치법규 ${byKind[k].toLocaleString()}건 · ${k}`;
-        if (last && last.id === `A:${s}:자치법규`) last.children.push(node(`O:${s}:${last.children.length}`, label, "leaf", { cls: "leaf k-ordin", kind: "자치법규", rel: byKind[k] }));
-        else branches[s].push(ordinBranch(s, [[label, { rel: byKind[k] }]]));
+        if (last && last.id === `A:${s}:자치법규`) last.children.push(node(`O:${s}:${last.children.length}`, label, "leaf", { cls: "leaf k-ordin", kind: "자치법규", rel: byKind[k], bk: k }));
+        else branches[s].push(ordinBranch(s, [[label, { rel: byKind[k], bk: k }]]));
       });
     }
     const r = makeRoot(`${D.system} 체계`, branches);
@@ -393,7 +393,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     ["dep", "aff", "none"].forEach((s) => {
       const mine = bundles.filter((b) => sideOf(b.kind) === s).sort((x, y) => kord(x.kind) - kord(y.kind));
       if (mine.length) branches[s].push(ordinBranch(s, mine.map((b) =>
-        [`자치법규 ${b.count.toLocaleString()}건 · ${b.kind} · ${b.orgs}개 지자체`, { ecls: "leafedge", ew: 2 }])));
+        [`자치법규 ${b.count.toLocaleString()}건 · ${b.kind} · ${b.orgs}개 지자체`, { ecls: "leafedge", ew: 2, bk: b.kind }])));
     });
     const r = makeRoot(`${lawName(a.law)} ${artName(id)}`, branches);
     prepareFold(id, r, leaves.size > 80);
@@ -422,6 +422,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     cy.on("tap", "node", (ev: any) => {
       const nid = ev.target.id(), ref = ev.target.data("ref");
       if (nid.startsWith("A:")) return toggle(nid);
+      if (nid.startsWith("O:")) return current ? selectOrdin(ev.target.data("bk")) : showOrdinAll(ev.target.data("bk"));
       if (nid === "C") return current ? focus(current, snapshot("C")) : null;
       if (current) { // 조문 중심: 고른 마디는 상세 가운데 칸(선택한 조문)과 아래 칸(사유)에 보인다
         if (ref && ref !== current && (D.articles[ref] || D.others[ref])) return selectArticle(ref);
@@ -505,7 +506,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         ${textBox(a, 700, termsOf(rels))}</section>
       <section class="dsec dsec-sel" id="d-sel"></section>
       <section class="dsec dsec-why" id="d-why"></section>`;
-    if (selRef && selRef.startsWith("l:")) selectLaw(+selRef.slice(2));
+    if (selRef && selRef.startsWith("b:")) selectOrdin(selRef.slice(2));
+    else if (selRef && selRef.startsWith("l:")) selectLaw(+selRef.slice(2));
     else if (selRef) selectArticle(selRef); else showWhyAll();
   }
   // 아무 마디도 고르지 않았을 때: 가운데 칸은 안내, 사유 칸은 기준 조문의 관계 전부
@@ -551,6 +553,27 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       <p class="sel-acts">${backBtn}${href ? ` <a class="btn" href="${esc(href)}">이 법령 관계도 →</a>` : ""}</p>`;
     $("d-why").innerHTML = `<h4>사유 · 이 법령과의 관계 ${between.length}개</h4>${between.map((e) => relLine(e, shown!.id)).join("")}`;
     wireSel();
+  }
+  // 자치법규 묶음: 어느 지자체가 이 조문과 이어졌는지(지자체 이름은 앞 40곳, 예시 조례는 6개까지 담겨 있다)
+  const orgList = (b: any) => `<p class="orgs">${b.org_names.map(esc).join(" · ")}${b.orgs > b.org_names.length ? ` 외 ${(b.orgs - b.org_names.length).toLocaleString()}곳` : ""}</p>`;
+  function selectOrdin(kind: string) {
+    if (!shown) return;
+    const b = shown.bundles.find((x) => x.kind === kind);
+    if (!b) return;
+    selRef = "b:" + kind;
+    $("d-sel").innerHTML = `<h4>선택한 자치법규</h4><h3>자치법규 ${b.count.toLocaleString()}건 · ${esc(kind)}</h3>
+      <div class="law">${b.orgs.toLocaleString()}개 지자체</div>${orgList(b)}
+      <p class="sel-acts">${backBtn}</p>`;
+    $("d-why").innerHTML = `<h4>사유 · 예시 조례</h4>${bundleLine(b)}
+      <p class="hint">자치법규는 지자체마다 비슷한 조례가 많아 조문마다 한 묶음으로 보여 줍니다. 예시는 6개까지입니다.</p>`;
+    wireSel();
+  }
+  function showOrdinAll(kind: string) {
+    const bs = D.ordin_bundles.filter((b) => b.kind === kind).sort((x, y) => y.count - x.count);
+    const total = bs.reduce((s, b) => s + b.count, 0);
+    detail.innerHTML = `<h3>자치법규 ${total.toLocaleString()}건 · ${esc(kind)}</h3>
+      <p class="hint">${esc(D.system)} 체계 조문 ${bs.length}개와 이어져 있습니다. 조문을 누르면 그 조문 중심으로 봅니다.</p>
+      ${bs.map((b) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b><a href="#${esc(toHash(b.from))}">${esc(lawName(D.articles[b.from]?.law))} ${esc(artName(b.from))}</a></b> · ${b.count.toLocaleString()}건 · ${b.orgs}개 지자체<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`).join("")}`;
   }
   function showOther(nid: string) {
     const o = D.others[nid];
