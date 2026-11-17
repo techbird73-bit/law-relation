@@ -89,7 +89,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const onSearch = () => drawList(search.value.trim());
   search.addEventListener("input", onSearch);
 
-  // 그래프: 마인드맵. 왼쪽은 피인용 쪽(이 조문을 가리키는 관계), 오른쪽은 인용 쪽(이 조문이 가리키는 관계)
+  // 그래프: 마인드맵. 개정 영향이 왼쪽에서 오른쪽으로 흐르게 둔다(2026-11-17 사용자 결정으로 좌우를 뒤집음).
+  // 왼쪽은 이 조문이 기대는 조문(인용·상위 위임·예외를 둔 대상·차용한 개념), 오른쪽은 이 조문을 고치면 영향받는 조문(피인용·위임·특례·개념차용됨)
   // 각 쪽은 소관기관 → 법령 → 조문 순으로 가지를 뻗고, 단계마다 이름(가나다)·조문번호 순으로 정렬한다
   let cy: any = null, current: string | null = null, viewKey: string | null = null;
   let collapsed = new Set<string>(), authIds: string[] = [];
@@ -99,9 +100,9 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const MAXW: Record<string, number> = { center: 280, hub: 200, auth: 170, law: 250, leaf: 300 };
   const NEC: Record<string, number> = { "상": 3, "중": 2, "하": 1 };
   const kord = (k: string) => KINDS.findIndex((x) => x[0] === k);
-  // 관계 방향 → 가지. in은 왼쪽, out과 none은 오른쪽(none은 out 아래)
-  const sideOf = (k: string) => (/피인용|상위 위임|^특례$|차용됨/.test(k) ? "in" : /유사|동반/.test(k) ? "none" : "out");
-  const HUBS: [string, number, string][] = [["in", -1, "◀ 피인용 쪽"], ["out", 1, "인용 쪽 ▶"], ["none", 1, "유사·동반개정 ▶"]];
+  // 관계 → 가지. dep(기대는 쪽)은 왼쪽, aff(영향받는 쪽)와 none(방향 없음)은 오른쪽(none은 aff 아래)
+  const sideOf = (k: string) => (/피인용|^위임$|^특례$|차용됨/.test(k) ? "aff" : /유사|동반/.test(k) ? "none" : "dep");
+  const HUBS: [string, number, string][] = [["dep", -1, "◀ 기대는 조문(인용·상위 위임)"], ["aff", 1, "영향받는 조문(피인용·위임) ▶"], ["none", 1, "유사·동반개정 ▶"]];
   const measure = document.createElement("canvas").getContext("2d")!;
   function textW(s: string, base: string) {
     const size = base === "center" ? 13 : 12, weight = base === "center" || base === "hub" ? 700 : base === "auth" ? 600 : 400;
@@ -221,7 +222,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
 
   function overview(keep?: any) {
     current = null; setHash("");
-    const per: Record<string, Record<number, number>> = { in: {}, out: {}, none: {} }, perLaw: Record<number, number> = {};
+    const per: Record<string, Record<number, number>> = { dep: {}, aff: {}, none: {} }, perLaw: Record<number, number> = {};
     visibleEdges().forEach((e) => {
       const ol: number | null = !e.to ? null : D.others[e.to] ? D.others[e.to].law : e.to.startsWith("l:") ? +e.to.slice(2) : null;
       if (ol == null || (LAWS[ol] && LAWS[ol].own)) return;
@@ -247,7 +248,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const r = makeRoot(`${D.system} 체계`, branches);
     prepareFold("", r, true);
     draw(layoutTree(r), keep);
-    $("crumb").textContent = "법령 단위 개요 · 왼쪽 피인용, 오른쪽 인용 · 숫자 = 관계 수 · 소관기관을 누르면 펼치고 접어요";
+    $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용) · 숫자 = 관계 수 · 소관기관을 누르면 펼치고 접어요";
     showOverviewDetail(perLaw);
     drawList(search.value.trim());
   }
@@ -271,7 +272,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       if ((NEC[e.necessity ?? ""] || 0) > (NEC[L.nec] || 0)) L.nec = e.necessity;
       leaves.set(k, L);
     });
-    const items: Record<string, any[]> = { in: [], out: [], none: [] };
+    const items: Record<string, any[]> = { dep: [], aff: [], none: [] };
     leaves.forEach((L) => {
       const kinds = [...L.kinds].sort((x: string, y: string) => kord(x) - kord(y)) as string[];
       const art = D.articles[L.ref] || D.others[L.ref];
@@ -286,7 +287,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const branches: Record<string, any[]> = {};
     Object.entries(items).forEach(([k, l]) => { branches[k] = groupTree(l, (lid) => lawName(lid), k); });
     const bundles = on["자치법규"] ? D.ordin_bundles.filter((b) => b.from === id) : [];
-    ["in", "out", "none"].forEach((s) => {
+    ["dep", "aff", "none"].forEach((s) => {
       const mine = bundles.filter((b) => sideOf(b.kind) === s).sort((x, y) => kord(x.kind) - kord(y.kind));
       if (mine.length) branches[s].push(ordinBranch(s, mine.map((b) =>
         [`자치법규 ${b.count.toLocaleString()}건 · ${b.kind} · ${b.orgs}개 지자체`, { ecls: "leafedge", ew: 2 }])));
@@ -295,7 +296,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     prepareFold(id, r, leaves.size > 80);
     draw(layoutTree(r), keep);
     $("crumb").textContent = `${lawName(a.law)} ${a.label} 중심 · 관계 ${rels.length + bundles.length}개` +
-      (unknown ? ` · 대상 미상 ${unknown}개는 상세에만` : "") + " · 왼쪽 피인용, 오른쪽 인용 · 소관기관을 누르면 접고 펼쳐요";
+      (unknown ? ` · 대상 미상 ${unknown}개는 상세에만` : "") + " · 왼쪽 기대는 조문, 오른쪽 영향받는 조문 · 소관기관을 누르면 접고 펼쳐요";
     showArticle(id, rels, bundles);
     drawList(search.value.trim());
   }
