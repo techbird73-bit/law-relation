@@ -86,7 +86,7 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .chip input { margin: 0; accent-color: var(--accent); }
 .chip i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .chip.off { opacity: .45; }
-.graph-main { flex: 1; min-height: 520px; display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; gap: 12px; }
+.graph-main { flex: 1; min-height: 520px; display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(360px, 34%); gap: 12px; } /* 상세(오른쪽)를 넓혀 조문 본문이 잘 보이게 */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 0; display: flex; flex-direction: column; }
 .panel h2 { font-family: var(--font-head); font-size: .8rem; letter-spacing: .04em; color: var(--muted); margin: 0; padding: 10px 12px 6px; }
 #list { overflow: auto; padding: 0 6px 8px; }
@@ -109,7 +109,12 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 #detail { overflow: auto; padding: 0 12px 12px; }
 #detail h3 { font-family: var(--font-head); font-size: 1rem; margin: 4px 0 2px; }
 #detail .law { color: var(--muted); font-size: .82rem; }
-#detail .text { white-space: pre-wrap; font-size: .85rem; background: var(--bg); border-radius: 6px; padding: 8px 10px; margin: 8px 0; max-height: 220px; overflow: auto; }
+#detail .text { white-space: pre-wrap; font-size: .92rem; line-height: 1.75; background: var(--bg); border-radius: 6px; padding: 10px 12px; margin: 6px 0 10px; }
+#detail .text .more { color: var(--muted); font-size: .8rem; }
+mark.hl { background: none; color: #0b57d0; font-weight: 700; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) mark.hl { color: #8ab4ff; } }
+:root[data-theme="dark"] mark.hl { color: #8ab4ff; }
+.hl-legend { margin: 8px 0 0; font-size: .75rem; color: var(--muted); }
 .rel { border-top: 1px solid var(--line); padding: 7px 0; font-size: .83rem; }
 .rel b { font-weight: 600; }
 .tag { display: inline-block; font-size: .72rem; padding: 0 6px; border-radius: 4px; color: var(--panel); margin-right: 6px; }

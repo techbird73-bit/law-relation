@@ -4,6 +4,7 @@ import cytoscape from "cytoscape";
 import type { Graph } from "./graph";
 import { baseName } from "./labels";
 import { TAB_HELP } from "./tabHelp";
+import { highlight } from "./highlight";
 
 export function mount(root: HTMLElement, D: Graph): () => void {
   const $ = (id: string) => root.querySelector("#" + id) as HTMLElement;
@@ -442,11 +443,30 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const name = href ? `<a href="${esc(href)}">${esc(who)}</a>` : esc(who);
     return `<div class="rel">${tag(e.kind)}<b>${name}</b>${nec}${note}${e.evidence ? `<div class="evi">${esc(e.evidence)}</div>` : ""}</div>`;
   }
+  // 본문 상자: 확인할 부분(인용·조문 번호·위임·특례·차용 용어)을 파란 굵은 글씨로. 관계도 데이터는 앞부분만 담으므로 잘렸으면 전문을 받아 바꾼다
+  const fullText = new Map<string, string>();
+  function textBox(art: { law: number; key: string; text: string }, cut: number, terms: string[]) {
+    const k = `${art.law}:${art.key}`;
+    const known = fullText.get(k);
+    const html = `<p class="hl-legend"><mark class="hl">파란 굵은 글씨</mark>는 다른 조문과 이어지는 부분입니다.</p>` +
+      `<div class="text" data-k="${esc(k)}">${highlight(known ?? art.text, terms)}${!known && art.text.length >= cut ? '<span class="more"> … 전문을 불러오는 중</span>' : ""}</div>`;
+    if (!known && art.text.length >= cut) {
+      fetch(`/api/article?law=${art.law}&key=${encodeURIComponent(art.key)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
+        if (!j || typeof j.text !== "string") return;
+        fullText.set(k, j.text);
+        const box = detail.querySelector(`.text[data-k="${CSS.escape(k)}"]`);
+        if (box) box.innerHTML = highlight(j.text, terms);
+      }).catch(() => {});
+    }
+    return html;
+  }
+  // 개념차용 관계는 dst_text에 용어가 들어 있다
+  const termsOf = (rels: any[]) => rels.filter((e) => /개념차용/.test(e.kind) && e.text).map((e) => e.text as string);
   function showArticle(id: string, rels: any[], bundles: any[]) {
     const a = D.articles[id];
     const sorted = [...rels].sort((x, y) => kord(x.kind) - kord(y.kind));
     detail.innerHTML = `<h3>${esc(a.label)} ${esc(a.title)}</h3><div class="law">${esc(lawName(a.law))}</div>
-      <div class="text">${esc(a.text)}${a.text.length >= 700 ? " …" : ""}</div>
+      ${textBox(a, 700, termsOf(rels))}
       ${bundles.map((b) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b> (${esc(b.kind)})<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`).join("")}
       ${sorted.map((e) => relLine(e, id)).join("") || '<p class="hint">켜 둔 종류의 관계가 없습니다. 위에서 관계 종류를 켜 보세요.</p>'}`;
   }
@@ -455,7 +475,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const rels = visibleEdges().filter((e) => e.to === nid || e.from === nid);
     const href = lawLink(o.law, o.key);
     detail.innerHTML = `<h3>${esc(o.label)} ${esc(o.title)}</h3><div class="law">${esc(lawName(o.law))}</div>
-      <div class="text">${esc(o.text)}${o.text.length >= 260 ? " …" : ""}</div>
+      ${textBox(o, 260, termsOf(rels))}
       ${href ? `<p><a class="btn" href="${esc(href)}">이 조문 중심 관계도 보기 →</a></p>` : ""}
       <p class="hint">이 조문과 이어진 ${esc(D.system)} 체계 조문</p>
       ${rels.map((e) => relLine(e, nid)).join("")}`;
