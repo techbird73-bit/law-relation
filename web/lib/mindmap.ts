@@ -341,7 +341,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   function focus(id: string, keep?: any) {
     current = id; setHash(id);
     const a = D.articles[id];
-    const rels = visibleEdges().filter((e) => e.from === id || e.to === id);
+    // 체계 안 조문끼리의 관계는 양쪽 관점(인용↔피인용, 위임↔상위 위임)으로 따로 들어 있으므로 이 조문에서 나가는 쪽만 쓴다
+    const rels = visibleEdges().filter((e) => e.from === id);
     const leaves = new Map<string, any>();
     let unknown = 0;
     rels.forEach((e) => {
