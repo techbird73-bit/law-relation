@@ -70,11 +70,14 @@ def law_authority() -> dict[str, str]:
 
 
 def select_pairs(rows, authority: str, auth: dict[str, str]):
-    """범위 안 쌍. 원이 그 부처 법령이면 후보 전부, 아니면 후보 중 그 부처 법령만(같은 쌍은 후보 파일에서 한 원에만 있다)."""
+    """범위 안 쌍. 원이 그 부처 법령이면 후보 전부, 아니면 후보 중 그 부처 법령만(같은 쌍은 후보 파일에서 한 원에만 있다).
+    authority가 '*'이면 모든 부처 법령이 범위다."""
+    def ours(key) -> bool:
+        return key[0] == "law" and (authority == "*" or auth.get(key[1]) == authority)
     for r in rows:
         src = r["src"]
-        mine = src[0] == "law" and auth.get(src[1]) == authority
-        cands = [c for c in r["cands"] if mine or (c["key"][0] == "law" and auth.get(c["key"][1]) == authority)]
+        mine = ours(src)
+        cands = [c for c in r["cands"] if mine or ours(c["key"])]
         if cands:
             yield src, cands
 
