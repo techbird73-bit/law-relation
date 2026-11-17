@@ -13,6 +13,16 @@ const LINKS: [number, number][] = [
   [7, 13], [9, 14], [11, 14], [3, 15], [12, 13],
 ];
 
+// 관계 종류 소개 카드: 이름 · 색 토큰 · 설명
+const KIND_CARDS: [string, string, string][] = [
+  ["인용·피인용", "e-cite", "다른 법령의 이름과 조문 번호를 직접 적어 가리키는 관계"],
+  ["위임", "e-deleg", "법률이 시행령·시행규칙·조례에 자세한 내용을 맡기는 관계"],
+  ["특례", "e-special", "“○○법 제N조에도 불구하고”처럼 다른 법의 규정에 예외를 두는 관계"],
+  ["유사제도·유사규정", "e-similar", "서로 가리키지 않아도 같은 제도를 각자 둔 조문(AI 판정)"],
+  ["개념차용", "e-concept", "법령 이름 없이 다른 법률이 정한 용어를 그대로 쓰는 관계"],
+  ["동반개정이력", "e-coamend", "과거에 같은 개정으로 함께 고쳐진 적이 있는 조문"],
+];
+
 export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q = "" } = await searchParams;
   const hits = q ? await searchSystems(q) : [];
@@ -25,6 +35,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
           ))}
           {DOTS.map(([x, y, r], i) => <circle key={i} cx={x} cy={y} r={r} className={`d${i % 3}`} />)}
         </svg>
+        <div className="hero-inner">
         <div className="hero-brand"><LogoMark size={40} /><Wordmark /></div>
         <h1>대한민국 법령·규칙을<br /><em>단숨에 잇다.</em></h1>
         <p className="hero-sub">조문 하나를 고칠 때 함께 살펴야 할 조문을 인용·위임·특례·유사제도·개념차용까지 관계도로 한눈에 보여 줍니다.</p>
@@ -40,17 +51,37 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
             <Link href="/law/개인정보 보호법">개인정보 보호법</Link>
           </p>
         )}
+        </div>
       </section>
-      {q && !hits.length && <p className="hint">“{q}”이(가) 들어간 현행 법령이 없습니다.</p>}
-      {q && hits.length > 0 && <p className="hint">“{q}” 검색 결과 {hits.length}개 체계</p>}
-      <ul className="hits">
-        {hits.map((h) => (
-          <li key={h.base}>
-            <Link href={`/law/${encodeURIComponent(h.base)}`}>{h.base}</Link>
-            <span className="sub"> {h.authority} · {h.members.length}개 법령</span>
-          </li>
-        ))}
-      </ul>
+      <div className="home-body">
+        {q && !hits.length && <p className="hint">“{q}”이(가) 들어간 현행 법령이 없습니다.</p>}
+        {q && hits.length > 0 && <h2 className="sec-title">“{q}” 검색 결과 <span>{hits.length}개 체계</span></h2>}
+        {hits.length > 0 && (
+          <ul className="hits">
+            {hits.map((h) => (
+              <li key={h.base}>
+                <Link href={`/law/${encodeURIComponent(h.base)}`}>{h.base}</Link>
+                <span className="sub">{h.authority} · {h.members.length}개 법령</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <h2 className="sec-title">무엇을 이어 주나요</h2>
+        <ul className="kinds">
+          {KIND_CARDS.map(([name, color, desc]) => (
+            <li key={name} style={{ "--k": `var(--${color})` } as React.CSSProperties}>
+              <b>{name}</b>
+              <p>{desc}</p>
+            </li>
+          ))}
+        </ul>
+        <h2 className="sec-title">이렇게 씁니다</h2>
+        <ol className="steps">
+          <li><b>법령 찾기</b><p>법령 이름이나 약칭을 넣으면 법률·시행령·시행규칙을 한 체계로 묶어 보여 줍니다.</p></li>
+          <li><b>조문 고르기</b><p>왼쪽 목록에서 조문을 고르면 그 조문을 가운데 둔 관계도가 펼쳐집니다.</p></li>
+          <li><b>사유 확인</b><p>관계도에서 조문을 누르면 두 조문의 본문과 이어진 사유를 나란히 볼 수 있습니다.</p></li>
+        </ol>
+      </div>
     </main>
   );
 }
