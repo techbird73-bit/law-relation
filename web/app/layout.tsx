@@ -1,11 +1,11 @@
-// 모든 화면의 공통 틀: 글꼴, 상단 머리글(LawGraph 로고·표어)
+// 모든 화면의 공통 틀: 글꼴, 상단 머리글(LawWeave 로고·표어)
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { LogoMark, Wordmark } from "./Logo";
 
 export const metadata: Metadata = {
-  title: "KorLawGraph 로그래프",
+  title: "KorLawWeave 로위브",
   description: "법조문을 고칠 때 함께 살펴볼 연관 조문을 관계도로 보여 줍니다.",
 };
 
@@ -21,7 +21,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <nav className="topbar">
-          <Link href="/" className="brand" aria-label="KorLawGraph 로그래프 첫 화면">
+          <Link href="/" className="brand" aria-label="KorLawWeave 로위브 첫 화면">
             <LogoMark />
             <Wordmark />
           </Link>

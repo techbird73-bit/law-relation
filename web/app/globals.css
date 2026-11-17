@@ -21,7 +21,7 @@ html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: 14px; line-height: 1.55;
   display: flex; flex-direction: column; }
 a { color: var(--accent); }
-/* 머리글: 짙은 남색 띠 위에 LawGraph 로고와 표어 */
+/* 머리글: 짙은 남색 띠 위에 LawWeave 로고와 표어 */
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 10px 20px; color: #e8eef8;
   background: linear-gradient(100deg, #0d1b33 0%, #13305c 55%, #1f4e8c 100%); border-bottom: 1px solid #0b1628;
   --logo-a: #7fb0f0; --logo-b: #5cc08d; --logo-c: #f0b45a; }

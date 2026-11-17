@@ -6,7 +6,7 @@ type Props = { params: Promise<{ name: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const name = decodeURIComponent((await params).name);
-  return { title: `${name} 관계도 · KorLawGraph` };
+  return { title: `${name} 관계도 · KorLawWeave` };
 }
 
 export default async function LawPage({ params }: Props) {

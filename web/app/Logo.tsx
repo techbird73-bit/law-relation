@@ -1,4 +1,4 @@
-// KorLawGraph 로고: 조문(점)이 선으로 이어진 모양의 기호와 글자 로고. 머리글과 첫 화면이 함께 쓴다
+// KorLawWeave 로고: 조문(점)이 선으로 이어진 모양의 기호와 글자 로고. 머리글과 첫 화면이 함께 쓴다
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
     <svg className="logo-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
@@ -14,8 +14,8 @@ export function Wordmark() {
   return (
     <span className="wordmark">
       <span className="kor" title="대한민국">Kor</span>
-      Law<b>Graph</b>
-      <small>로그래프</small>
+      Law<b>Weave</b>
+      <small>로위브</small>
     </span>
   );
 }

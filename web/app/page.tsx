@@ -1,4 +1,4 @@
-// 첫 화면: LawGraph 표어와 검색. 법령 이름·약칭으로 찾아 체계(법률·시행령·시행규칙) 관계도로 들어간다
+// 첫 화면: LawWeave 표어와 검색. 법령 이름·약칭으로 찾아 체계(법률·시행령·시행규칙) 관계도로 들어간다
 import Link from "next/link";
 import { searchSystems } from "@/lib/search";
 import { LogoMark, Wordmark } from "./Logo";
