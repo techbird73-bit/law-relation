@@ -18,6 +18,8 @@ test("관계 종류는 이 조문 쪽에서 본 이름", () => {
   assert.equal(relationKind("위임", null, true), "상위 위임");
   assert.equal(relationKind("특례", null, false), "특례(예외를 둠)");
   assert.equal(relationKind("유사제도", null, true), "유사제도");
+  assert.equal(relationKind("개념차용", "외부", false), "개념차용");
+  assert.equal(relationKind("개념차용", "외부", true), "개념차용됨");
 });
 
 test("시행령·시행규칙 이름으로 체계를 묶는다", () => {

@@ -20,6 +20,7 @@ export function relationKind(type: string, scope: string | null, incoming: boole
   if (type === "인용") return (scope === "내부" ? "내부 " : "") + (incoming ? "피인용" : "인용");
   if (type === "위임") return incoming ? "상위 위임" : "위임";
   if (type === "특례") return incoming ? "특례" : "특례(예외를 둠)";
+  if (type === "개념차용") return incoming ? "개념차용됨" : "개념차용"; // 이름 없이 다른 법의 개념을 씀 / 이 조문의 개념이 쓰임
   return type; // 유사제도·유사규정·동반개정이력
 }
 

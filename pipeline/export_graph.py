@@ -38,6 +38,8 @@ def relation_kind(r) -> str:
         return "상위 위임" if r["incoming"] else "위임"
     if t == "특례":
         return "특례" if r["incoming"] else "특례(예외를 둠)"
+    if t == "개념차용":  # 이 조문이 다른 법의 개념을 씀 / 다른 조문이 이 조문의 개념을 씀
+        return "개념차용됨" if r["incoming"] else "개념차용"
     return t  # 유사제도·유사규정·동반개정이력
 
 

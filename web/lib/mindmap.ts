@@ -16,6 +16,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     ["특례", "e-special", "특례"], ["특례(예외를 둠)", "e-special", "특례"],
     ["유사제도", "e-similar", "유사제도·유사규정"], ["유사규정", "e-similar", "유사제도·유사규정"],
     ["동반개정이력", "e-coamend", "동반개정이력"],
+    ["개념차용", "e-concept", "개념차용"], ["개념차용됨", "e-concept", "개념차용"],
   ];
   const KIND_COLOR: Record<string, string> = Object.fromEntries(KINDS.map(([k, c]) => [k, c]));
   const KIND_GROUP: Record<string, string> = Object.fromEntries(KINDS.map(([k, , g]) => [k, g]));
@@ -99,7 +100,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const NEC: Record<string, number> = { "상": 3, "중": 2, "하": 1 };
   const kord = (k: string) => KINDS.findIndex((x) => x[0] === k);
   // 관계 방향 → 가지. in은 왼쪽, out과 none은 오른쪽(none은 out 아래)
-  const sideOf = (k: string) => (/피인용|상위 위임|^특례$/.test(k) ? "in" : /유사|동반/.test(k) ? "none" : "out");
+  const sideOf = (k: string) => (/피인용|상위 위임|^특례$|차용됨/.test(k) ? "in" : /유사|동반/.test(k) ? "none" : "out");
   const HUBS: [string, number, string][] = [["in", -1, "◀ 피인용 쪽"], ["out", 1, "인용 쪽 ▶"], ["none", 1, "유사·동반개정 ▶"]];
   const measure = document.createElement("canvas").getContext("2d")!;
   function textW(s: string, base: string) {
@@ -354,7 +355,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     else if (D.others[other]) { who = `${lawName(D.others[other].law)} ${artName(other)}`; href = lawLink(D.others[other].law, D.others[other].key); }
     else { who = lawName(+other.slice(2)) + " (법령 전체)"; href = lawLink(+other.slice(2)); }
     const nec = e.necessity ? ` · 필요도 ${esc(e.necessity)}` : "";
-    const note = e.note && !/추정/.test(e.note) ? ` · ${esc(e.note)}` : e.note ? " · 약칭 추정" : "";
+    const note = e.note ? ` · ${esc(e.note)}` : ""; // 약칭 추정·조문 추정·미수록 등
     const name = href ? `<a href="${esc(href)}">${esc(who)}</a>` : esc(who);
     return `<div class="rel">${tag(e.kind)}<b>${name}</b>${nec}${note}${e.evidence ? `<div class="evi">${esc(e.evidence)}</div>` : ""}</div>`;
   }
