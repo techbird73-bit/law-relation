@@ -78,9 +78,11 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 /* 첫 화면 아래쪽: 검색 결과 · 관계 종류 카드 · 사용법 */
 .home-body { max-width: 1120px; margin: 0 auto; padding: 8px 24px 56px; }
 .sec-title { font-family: var(--font-head); font-size: 1.15rem; margin: 36px 0 14px; }
-.sec-title span { font-size: .85rem; font-weight: 500; color: var(--muted); margin-left: 6px; }
-.home-body .hits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 6px; }
-.home-body .hits a { font-size: 1.02rem; }
+.sec-title span { font-size: .95rem; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.home-body .hits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 14px 8px; }
+.home-body .hits a { font-size: 1.25rem; font-weight: 600; }
+.home-body .hits .sub { font-size: 1rem; }
+.home-body .hint { font-size: 1.05rem; }
 .kinds { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .kinds li { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--k); border-radius: 10px; padding: 14px 16px; }
 .kinds b { font-family: var(--font-head); font-size: .98rem; color: var(--k); }
