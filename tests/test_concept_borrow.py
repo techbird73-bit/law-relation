@@ -22,6 +22,15 @@ class ConceptBorrowTest(unittest.TestCase):
         st = cb.stems("불기소처분")
         self.assertGreater(cb.score_article(st, "불기소처분의 통지", ""), cb.score_article(st, "고소인 불기소처분 통지", ""))
 
+    def test_admrul_source_uses_own_files_and_prompt(self):
+        try:
+            cb.set_source("admrul")
+            self.assertTrue(cb.TERMS.name.endswith("_admrul.jsonl"))
+            self.assertIn("다른 행정규칙", cb.system_prompt())
+        finally:
+            cb.SOURCE, cb.TERMS, cb.STATE = "law", cb.OUT_DIR / "concept_terms.jsonl", cb.OUT_DIR / "batches_concept.json"
+        self.assertEqual(cb.system_prompt(), cb.SYSTEM)
+
 
 if __name__ == "__main__":
     unittest.main()

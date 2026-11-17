@@ -27,10 +27,19 @@ SCHEMA = {"type": "object", "properties": {"항목": {"type": "array", "items": 
     "required": ["용어", "정하는법률", "확신", "근거"], "additionalProperties": False}}},
     "required": ["항목"], "additionalProperties": False}
 SUB = re.compile(r"\s*시행(령|규칙)$")
+# 행정규칙 조문용 덧붙임(2026-11-17 사용자 결정: 행정규칙끼리는 빼고 상위 법령이 정하는 개념만)
+ADMRUL_EXTRA = """
+
+이번 조문은 행정규칙(고시·훈령·예규 등)의 조문입니다. 정하는법률은 법률만 대상으로 하고, 다른 행정규칙이나 지침이 정하는 용어는 빼라."""
+SOURCE = "law"  # 'law' 법령 조문, 'admrul' 행정규칙 조문. --source로 바꾼다
+
+
+def system_prompt() -> str:
+    return SYSTEM + (ADMRUL_EXTRA if SOURCE == "admrul" else "")
 
 
 def params(text: str) -> dict:
-    return {"model": jb.MODEL, "max_tokens": 600, "system": SYSTEM, "thinking": {"type": "disabled"},
+    return {"model": jb.MODEL, "max_tokens": 600, "system": system_prompt(), "thinking": {"type": "disabled"},
             "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
             "messages": [{"role": "user", "content": text}]}
 
@@ -298,6 +307,15 @@ def verify(limit: float, tag: str = "v2"):
 # 시범에서 조문 하나 고르기는 5할 안팎으로 불안정해 3단계(AI 조문 고르기)는 뺐다.
 TERMS = OUT_DIR / "concept_terms.jsonl"        # 조문 id → 1단계 결과. 같은 id는 다시 묻지 않는다
 STATE = OUT_DIR / "batches_concept.json"
+
+
+def set_source(src: str):
+    """행정규칙은 결과·배치 상태 파일을 따로 둔다. 정하는 조문 찾기(Resolver)는 그대로 법령만 본다."""
+    global SOURCE, TERMS, STATE
+    SOURCE = src
+    if src != "law":
+        TERMS = OUT_DIR / f"concept_terms_{src}.jsonl"
+        STATE = OUT_DIR / f"batches_concept_{src}.json"
 TAG = "[개념차용·조문 추정] "
 
 
@@ -310,8 +328,8 @@ def full_params(text: str) -> dict:
 def all_articles(conn) -> list[dict]:
     rows = conn.execute(
         "select a.id, l.name, a.jo_no, a.jo_branch, a.title, a.content from articles a join laws l on l.id = a.law_id "
-        "where l.source = 'law' and l.status = '현행' and not a.is_addendum and not a.is_deleted "
-        "and a.article_key not like 'tbl:%%' and length(a.content) > 80 order by a.id").fetchall()
+        "where l.source = %s and l.status = '현행' and not a.is_addendum and not a.is_deleted "
+        "and a.article_key not like 'tbl:%%' and length(a.content) > 80 order by a.id", (SOURCE,)).fetchall()
     return [{"id": r[0], "law": r[1], "label": jo_label(r[2], r[3]), "title": r[4], "content": r[5]} for r in rows]
 
 
@@ -335,7 +353,7 @@ def submit(limit: float):
         return
     c = jb.client().with_options(timeout=900, max_retries=4)
     sample = todo[:: max(1, len(todo) // 40)][:40]
-    tin = sum(c.messages.count_tokens(model=jb.MODEL, system=SYSTEM, messages=[
+    tin = sum(c.messages.count_tokens(model=jb.MODEL, system=system_prompt(), messages=[
         {"role": "user", "content": article_text(a)}]).input_tokens for a in sample) / max(1, len(sample))
     est = len(todo) * (tin * jb.PRICE[0] + 110 * jb.PRICE[1]) / 1e6 * 0.5
     print(f"대상 조문 {len(todo):,}, 요청당 입력 약 {tin:,.0f}토큰 → 배치 금액 약 ${est:.2f}, 이미 제출 {state['next']:,}", flush=True)
@@ -449,7 +467,9 @@ def load():
         conn.execute("set statement_timeout = 0")
         rows = relation_rows(conn)
         with conn.cursor() as cur:
-            cur.execute("delete from relations where type = '개념차용'")
+            # 이번 출처(법령/행정규칙) 조문에서 나온 개념차용만 지우고 다시 넣는다
+            cur.execute("delete from relations r using articles a, laws l where r.type = '개념차용' "
+                        "and a.id = r.src_article_id and l.id = a.law_id and l.source = %s", (SOURCE,))
             with cur.copy("copy relations (src_article_id, dst_article_id, dst_law_id, dst_text, type, scope, granularity, "
                           "method, necessity, rationale, dst_note) from stdin") as cp:
                 for s, d, dl, term, nec, why in rows:
@@ -468,9 +488,11 @@ def main():
     ap.add_argument("--submit", action="store_true", help="전체 조문 1단계 배치 제출")
     ap.add_argument("--collect", action="store_true", help="배치 결과 저장")
     ap.add_argument("--load", action="store_true", help="relations에 개념차용 관계 적재")
+    ap.add_argument("--source", choices=["law", "admrul"], default="law", help="쓰는 조문 출처(admrul은 행정규칙)")
     ap.add_argument("--seed", type=float, default=0.1117)
     ap.add_argument("--limit", type=float, default=0.3)
     args = ap.parse_args()
+    set_source(args.source)
     t = time.time()
     if args.pilot:
         pilot(args.pilot, args.seed, args.limit)
