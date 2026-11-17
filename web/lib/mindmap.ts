@@ -387,6 +387,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
 
   // keep이 있으면 접기·펼치기 전의 확대 배율과 누른 마디의 화면 위치를 유지한다
   function draw(els: any[], keep?: any) {
+    // 버튼에는 누르면 일어날 일을 적는다(접힌 것이 있으면 펼치기)
+    $("foldall").textContent = collapsed.size ? "모두 펼치기" : "모두 접기";
     if (cy) cy.destroy();
     cy = cytoscape({ container: $("cy"), elements: els, style: style(), layout: { name: "preset" },
       wheelSensitivity: 0.25, minZoom: 0.08, maxZoom: 3, autoungrabify: true } as any);

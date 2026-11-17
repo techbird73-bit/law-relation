@@ -55,7 +55,7 @@ export default function GraphView({ name }: { name: string }) {
           <div className="graph-bar">
             <span className="crumb" id="crumb"></span>
             <span>
-              <button className="btn" id="foldall" type="button">모두 펼치기·접기</button>{" "}
+              <button className="btn" id="foldall" type="button">모두 펼치기</button>{" "}
               <button className="btn" id="overview" type="button">법령 전체 보기</button>
             </span>
           </div>
