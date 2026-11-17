@@ -115,6 +115,16 @@ mark.hl { background: none; color: #0b57d0; font-weight: 700; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) mark.hl { color: #8ab4ff; } }
 :root[data-theme="dark"] mark.hl { color: #8ab4ff; }
 .hl-legend { margin: 8px 0 0; font-size: .75rem; color: var(--muted); }
+/* 상세 3단: 기준 조문 · 선택한 조문 · 사유 */
+.dsec { border-top: 1px solid var(--line); padding: 8px 0 4px; }
+.dsec:first-of-type { border-top: 0; }
+.dsec h4 { margin: 4px 0 2px; font-family: var(--font-head); font-size: .72rem; letter-spacing: .04em; color: var(--panel);
+  background: var(--muted); display: inline-block; padding: 1px 8px; border-radius: 4px; }
+.dsec-base h4 { background: var(--accent); }
+.dsec-sel h4 { background: var(--e-similar); }
+.dsec-sel .text { border-left: 3px solid var(--e-similar); }
+.dsec-base .text { border-left: 3px solid var(--accent); }
+.sel-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .rel { border-top: 1px solid var(--line); padding: 7px 0; font-size: .83rem; }
 .rel b { font-weight: 600; }
 .tag { display: inline-block; font-size: .72rem; padding: 0 6px; border-radius: 4px; color: var(--panel); margin-right: 6px; }

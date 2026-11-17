@@ -142,6 +142,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       items.forEach(([id, a]) => {
         const b = document.createElement("button");
         b.className = "art"; b.type = "button"; b.dataset.id = id;
+        b.title = `${a.label} ${a.title}`.trim(); // 제목이 길어 잘려도 마우스를 올리면 전부 보인다
         b.setAttribute("aria-current", String(id === current));
         b.innerHTML = `<span>${esc(a.label)} ${esc(a.title)}</span><span class="n">${(degree[id] || 0).toLocaleString()}</span>`;
         b.addEventListener("click", () => go(id));
@@ -304,7 +305,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   }
 
   function overview(keep?: any) {
-    current = null; setHash("");
+    current = null; setHash(""); shown = null; selRef = null;
     const per: Record<string, Record<number, number>> = { dep: {}, aff: {}, none: {} }, perLaw: Record<number, number> = {};
     visibleEdges().forEach((e) => {
       const ol: number | null = !e.to ? null : D.others[e.to] ? D.others[e.to].law : e.to.startsWith("l:") ? +e.to.slice(2) : null;
@@ -401,6 +402,12 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       const nid = ev.target.id(), ref = ev.target.data("ref");
       if (nid.startsWith("A:")) return toggle(nid);
       if (nid === "C") return current ? focus(current, snapshot("C")) : null;
+      if (current) { // 조문 중심: 고른 마디는 상세 가운데 칸(선택한 조문)과 아래 칸(사유)에 보인다
+        if (ref && ref !== current && (D.articles[ref] || D.others[ref])) return selectArticle(ref);
+        if (ref && ref.startsWith("l:")) return selectLaw(+ref.slice(2));
+        if (nid.startsWith("L:")) return selectLaw(ev.target.data("law"));
+        return;
+      }
       if (ref && D.articles[ref] && ref !== current) return go(ref);
       if (ref && D.others[ref]) return showOther(ref);
       if (ref && ref.startsWith("l:")) return showLaw(+ref.slice(2));
@@ -448,33 +455,83 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   function textBox(art: { law: number; key: string; text: string }, cut: number, terms: string[]) {
     const k = `${art.law}:${art.key}`;
     const known = fullText.get(k);
-    const html = `<p class="hl-legend"><mark class="hl">파란 굵은 글씨</mark>는 다른 조문과 이어지는 부분입니다.</p>` +
-      `<div class="text" data-k="${esc(k)}">${highlight(known ?? art.text, terms)}${!known && art.text.length >= cut ? '<span class="more"> … 전문을 불러오는 중</span>' : ""}</div>`;
+    const html = `<div class="text" data-k="${esc(k)}">${highlight(known ?? art.text, terms)}${!known && art.text.length >= cut ? '<span class="more"> … 전문을 불러오는 중</span>' : ""}</div>`;
     if (!known && art.text.length >= cut) {
       fetch(`/api/article?law=${art.law}&key=${encodeURIComponent(art.key)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
         if (!j || typeof j.text !== "string") return;
         fullText.set(k, j.text);
-        const box = detail.querySelector(`.text[data-k="${CSS.escape(k)}"]`);
-        if (box) box.innerHTML = highlight(j.text, terms);
+        detail.querySelectorAll(`.text[data-k="${CSS.escape(k)}"]`).forEach((box) => { box.innerHTML = highlight(j.text, terms); });
       }).catch(() => {});
     }
     return html;
   }
+  const LEGEND = `<p class="hl-legend"><mark class="hl">파란 굵은 글씨</mark>는 다른 조문과 이어지는 부분입니다.</p>`;
   // 개념차용 관계는 dst_text에 용어가 들어 있다
   const termsOf = (rels: any[]) => rels.filter((e) => /개념차용/.test(e.kind) && e.text).map((e) => e.text as string);
+  // 조문 중심 화면의 상세는 3단: 기준 조문(왼쪽 목록에서 고른 조문) · 선택한 조문(그래프에서 누른 마디) · 사유(2026-11-17 사용자 요청)
+  let selRef: string | null = null, shown: { id: string; rels: any[]; bundles: any[] } | null = null;
+  const bundleLine = (b: any) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b> (${esc(b.kind)})<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`;
   function showArticle(id: string, rels: any[], bundles: any[]) {
     const a = D.articles[id];
+    if (shown?.id !== id) selRef = null;
+    shown = { id, rels, bundles };
+    detail.innerHTML = `${LEGEND}
+      <section class="dsec dsec-base"><h4>기준 조문</h4><h3>${esc(a.label)} ${esc(a.title)}</h3><div class="law">${esc(lawName(a.law))}</div>
+        ${textBox(a, 700, termsOf(rels))}</section>
+      <section class="dsec dsec-sel" id="d-sel"></section>
+      <section class="dsec dsec-why" id="d-why"></section>`;
+    if (selRef && selRef.startsWith("l:")) selectLaw(+selRef.slice(2));
+    else if (selRef) selectArticle(selRef); else showWhyAll();
+  }
+  // 아무 마디도 고르지 않았을 때: 가운데 칸은 안내, 사유 칸은 기준 조문의 관계 전부
+  function showWhyAll() {
+    if (!shown) return;
+    const { id, rels, bundles } = shown;
     const sorted = [...rels].sort((x, y) => kord(x.kind) - kord(y.kind));
-    detail.innerHTML = `<h3>${esc(a.label)} ${esc(a.title)}</h3><div class="law">${esc(lawName(a.law))}</div>
-      ${textBox(a, 700, termsOf(rels))}
-      ${bundles.map((b) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b> (${esc(b.kind)})<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`).join("")}
-      ${sorted.map((e) => relLine(e, id)).join("") || '<p class="hint">켜 둔 종류의 관계가 없습니다. 위에서 관계 종류를 켜 보세요.</p>'}`;
+    $("d-sel").innerHTML = `<h4>선택한 조문</h4><p class="hint">그래프에서 조문을 누르면 여기에 본문이 나오고, 아래에는 두 조문 사이의 사유만 보입니다.</p>`;
+    $("d-why").innerHTML = `<h4>사유 · 관계 ${(rels.length + bundles.length).toLocaleString()}개 전부</h4>
+      ${bundles.map(bundleLine).join("")}
+      ${sorted.map((e) => relLine(e, id)).join("") || '<p class="hint">켜 둔 종류의 관계가 없습니다. 위에서 관계 종류를 골라 보세요.</p>'}`;
+  }
+  const backBtn = `<button class="btn" type="button" data-act="all">← 관계 전부 보기</button>`;
+  function wireSel() {
+    $("d-sel").querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => {
+      const act = (b as HTMLElement).dataset.act!;
+      if (act === "all") { selRef = null; cy?.$(":selected").unselect(); showWhyAll(); }
+      else go(act);
+    }));
+  }
+  function selectArticle(ref: string) {
+    if (!shown) return;
+    selRef = ref;
+    const own = D.articles[ref], o = own || D.others[ref];
+    const between = shown.rels.filter((e) => e.from === ref || e.to === ref).sort((x, y) => kord(x.kind) - kord(y.kind));
+    const href = own ? "" : lawLink(o.law, o.key);
+    $("d-sel").innerHTML = `<h4>선택한 조문</h4><h3>${esc(o.label)} ${esc(o.title)}</h3><div class="law">${esc(lawName(o.law))}</div>
+      ${textBox(o, own ? 700 : 260, termsOf(between))}
+      <p class="sel-acts">${backBtn}
+        ${own ? `<button class="btn" type="button" data-act="${esc(ref)}">이 조문을 기준으로 보기 →</button>` : ""}
+        ${href ? `<a class="btn" href="${esc(href)}">이 조문 중심 관계도 →</a>` : ""}</p>`;
+    $("d-why").innerHTML = `<h4>사유 · 두 조문 사이 관계 ${between.length}개</h4>
+      ${between.map((e) => relLine(e, shown!.id)).join("") || '<p class="hint">켜 둔 종류의 관계가 없습니다.</p>'}`;
+    wireSel();
+  }
+  function selectLaw(lid: number) {
+    if (!shown) return;
+    selRef = "l:" + lid;
+    const lawOf = (x: string | null) => !x ? null : D.articles[x] ? D.articles[x].law : D.others[x] ? D.others[x].law : x.startsWith("l:") ? +x.slice(2) : null;
+    const between = shown.rels.filter((e) => lawOf(e.from === shown!.id ? e.to : e.from) === lid).sort((x, y) => kord(x.kind) - kord(y.kind));
+    const href = lawLink(lid);
+    $("d-sel").innerHTML = `<h4>선택한 법령</h4><h3>${esc(lawName(lid))}</h3><div class="law">${esc((LAWS[lid] || {}).authority || "")}</div>
+      <p class="sel-acts">${backBtn}${href ? ` <a class="btn" href="${esc(href)}">이 법령 관계도 →</a>` : ""}</p>`;
+    $("d-why").innerHTML = `<h4>사유 · 이 법령과의 관계 ${between.length}개</h4>${between.map((e) => relLine(e, shown!.id)).join("")}`;
+    wireSel();
   }
   function showOther(nid: string) {
     const o = D.others[nid];
     const rels = visibleEdges().filter((e) => e.to === nid || e.from === nid);
     const href = lawLink(o.law, o.key);
-    detail.innerHTML = `<h3>${esc(o.label)} ${esc(o.title)}</h3><div class="law">${esc(lawName(o.law))}</div>
+    detail.innerHTML = `${LEGEND}<h3>${esc(o.label)} ${esc(o.title)}</h3><div class="law">${esc(lawName(o.law))}</div>
       ${textBox(o, 260, termsOf(rels))}
       ${href ? `<p><a class="btn" href="${esc(href)}">이 조문 중심 관계도 보기 →</a></p>` : ""}
       <p class="hint">이 조문과 이어진 ${esc(D.system)} 체계 조문</p>
