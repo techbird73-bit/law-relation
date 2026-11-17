@@ -25,7 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <LogoMark />
             <Wordmark />
           </Link>
-          <span className="tagline">대한민국 법령·규칙을 하나의 시선으로 잇다.</span>
+          <span className="tagline">대한민국 법령·규칙을 한 폭으로 엮다.</span>
         </nav>
         {children}
       </body>

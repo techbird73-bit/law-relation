@@ -37,7 +37,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
         </svg>
         <div className="hero-inner">
         <div className="hero-brand"><LogoMark size={40} /><Wordmark /></div>
-        <h1>대한민국 법령·규칙을<br /><em>하나의 시선으로 잇다.</em></h1>
+        <h1>대한민국 법령·규칙을<br /><em>한 폭으로 엮다.</em></h1>
         <p className="hero-sub">조문 하나를 고칠 때 함께 살펴야 할 조문을 인용·위임·특례·유사제도·개념차용까지 관계도로 한눈에 보여 줍니다.</p>
         <form action="/" className="searchform hero-search" role="search">
           <input name="q" type="search" defaultValue={q} placeholder="법령 이름이나 약칭 (예: 주민등록법, 정보통신망법)" aria-label="법령 이름이나 약칭" autoFocus />
