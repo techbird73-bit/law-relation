@@ -162,7 +162,7 @@ def estimate(reqs, arts, sample: int = 40) -> float:
                                       messages=[{"role": "user", "content": request_text(r, arts)}]).input_tokens
               for r in pick) / len(pick)
     n_pairs = sum(len(r["cands"]) for r in reqs)
-    cost = (tin * len(reqs) * PRICE[0] + n_pairs * 55 * PRICE[1]) / 1e6 * 0.5
+    cost = (tin * len(reqs) * PRICE[0] + n_pairs * 80 * PRICE[1]) / 1e6 * 0.5
     print(f"요청 {len(reqs):,}, 쌍 {n_pairs:,}, 요청당 입력 약 {tin:,.0f}토큰 → 배치 금액 약 ${cost:.2f}", flush=True)
     return cost
 
