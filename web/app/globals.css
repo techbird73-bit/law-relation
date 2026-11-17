@@ -45,9 +45,13 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .graph-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
 .graph-page header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
 .graph-page h1 { font-family: var(--font-head); font-size: 1.35rem; margin: 0; text-wrap: balance; }
-.searchform.mini { margin: 0 0 0 auto; width: min(100%, 320px); }
-.searchform.mini input { font-size: .88rem; padding: 5px 10px; border-radius: 6px; }
-.searchform.mini .btn { font-size: .82rem; padding: 4px 12px; }
+/* 관계도 상단 검색창: 잘 보이게 크게, 테두리는 강조색(2026-11-17 사용자 요청) */
+.searchform.mini { margin: 0 0 0 auto; width: min(100%, 440px); gap: 6px; }
+.searchform.mini input { font-size: 1rem; padding: 9px 14px; border: 2px solid var(--accent); border-radius: 8px; }
+.searchform.mini input::placeholder { color: var(--muted); }
+.searchform.mini input:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 0; }
+.searchform.mini .btn { font-size: .95rem; font-weight: 600; padding: 9px 18px; border-radius: 8px; border-color: var(--accent);
+  background: var(--accent); color: var(--panel); }
 .tabbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px;
   border-bottom: 1px solid var(--line); }
 /* 탭: 칸마다 테두리를 둘러 서로 나뉜 것이 보이게 하고, 고른 탭은 아래 테두리를 지워 본문과 이어지게 한다 */

@@ -46,7 +46,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const count = (g: string) => g === "자치법규" ? D.ordin_bundles.reduce((s, b) => s + b.count, 0)
     : D.edges.filter((e) => KIND_GROUP[e.kind] === g).length;
   const tabBtns: HTMLButtonElement[] = [];
-  ["전체", ...ALL].forEach((g) => {
+  // 내부 인용 탭은 일단 숨긴다(2026-11-17 사용자 요청). 다시 보이려면 아래 filter를 지운다
+  ["전체", ...ALL].filter((g) => g !== "내부 인용").forEach((g) => {
     const n = g === "전체" ? GROUPS.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
     const b = document.createElement("button");
     b.type = "button";
