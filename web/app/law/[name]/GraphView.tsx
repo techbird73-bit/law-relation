@@ -36,8 +36,15 @@ export default function GraphView({ name }: { name: string }) {
         {state !== "ok" && (
           <span className="sub" role="status">{state === "loading" ? "관계를 불러오는 중입니다… 관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." : state}</span>
         )}
+        <form action="/" className="searchform mini" role="search">
+          <input name="q" type="search" placeholder="다른 법령 찾기(이름·약칭)" aria-label="법령 이름이나 약칭" />
+          <button type="submit" className="btn">찾기</button>
+        </form>
       </header>
-      <div className="filters" id="filters" aria-label="관계 종류 보기"></div>
+      <div className="tabbar">
+        <div className="tabs" id="tabs" role="tablist" aria-label="관계 종류"></div>
+        <div className="filters" id="filters"></div>
+      </div>
       <main className="graph-main">
         <section className="panel" aria-label="조문 목록">
           <h2>조문</h2>

@@ -37,20 +37,34 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   $("summary").textContent =
     `${OWN.map((l) => l.name).join(" · ")} 조문 ${ownCount}개 · 관계 ${D.edges.length.toLocaleString()}개 · 연결 법령 ${D.laws.length - OWN.length}개`;
 
-  // 필터
+  // 관계 종류 탭(2026-11-17 사용자 요청으로 체크박스를 탭으로 바꿈). '전체'는 처음 화면과 같은 묶음, 나머지는 그 종류만 보인다
+  const tabs = $("tabs");
+  tabs.innerHTML = "";
+  const ALL = [...GROUPS, "자치법규"];
+  const DEFAULT_ON = { ...on };
+  const count = (g: string) => g === "자치법규" ? D.ordin_bundles.reduce((s, b) => s + b.count, 0)
+    : D.edges.filter((e) => KIND_GROUP[e.kind] === g).length;
+  const tabBtns: HTMLButtonElement[] = [];
+  ["전체", ...ALL].forEach((g) => {
+    const n = g === "전체" ? GROUPS.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tab";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(g === "전체"));
+    b.disabled = !n && g !== "전체";
+    const color = g === "전체" ? "" : g === "자치법규" ? "ordin" : KINDS.find((k) => k[2] === g)![1];
+    b.innerHTML = (color ? `<i style="background:var(--${color})"></i>` : "") + `${g} <span class="n">${n.toLocaleString()}</span>`;
+    b.addEventListener("click", () => {
+      ALL.forEach((x) => { on[x] = g === "전체" ? DEFAULT_ON[x] : x === g; });
+      tabBtns.forEach((t) => t.setAttribute("aria-selected", String(t === b)));
+      render();
+    });
+    tabBtns.push(b);
+    tabs.appendChild(b);
+  });
   const filters = $("filters");
   filters.innerHTML = "";
-  [...GROUPS, "자치법규"].forEach((g) => {
-    const color = g === "자치법규" ? "ordin" : KINDS.find((k) => k[2] === g)![1];
-    const has = g === "자치법규" ? D.ordin_bundles.length : D.edges.some((e) => KIND_GROUP[e.kind] === g);
-    const lab = document.createElement("label");
-    lab.className = "chip" + (on[g] ? "" : " off");
-    lab.innerHTML = `<input type="checkbox" ${on[g] ? "checked" : ""}><i style="background:var(--${color})"></i>${g}${has ? "" : " (없음)"}`;
-    lab.querySelector("input")!.addEventListener("change", (ev) => {
-      on[g] = (ev.target as HTMLInputElement).checked; lab.classList.toggle("off", !on[g]); render();
-    });
-    filters.appendChild(lab);
-  });
   // 필요도 '하'(약한 유사 관계)는 처음에 숨기고 필요할 때 켠다
   on["하"] = false;
   {
