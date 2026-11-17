@@ -226,12 +226,14 @@ def candidates(res: "Resolver", term: str, law: str, top: int = 25, outside: int
             s += 30 + (20 if re.search(re.escape(ps[0]) + r"[은는이가을를의에]", body) else 0)
         return s
 
-    scored = sorted(((score(a), i, a) for i, a in enumerate(arts)), key=lambda x: (-x[0], x[1]))
+    # v3: '목적' 조문은 용어를 정하지 않는데, v2에서 맞는 후보가 없을 때 모델이 목적 조문을 고르는 일이 있어 뺀다
+    arts_ok = [a for a in arts if (a[4] or "") != "목적"]
+    scored = sorted(((score(a), i, a) for i, a in enumerate(arts_ok)), key=lambda x: (-x[0], x[1]))
     picked = [a for s, _, a in scored if s > 0][:top]
-    for a in arts:
+    for a in arts_ok:
         if len(picked) >= top:
             break
-        if a not in picked and (a[4] or "") in ("정의", "목적"):
+        if a not in picked and (a[4] or "") == "정의":
             picked.append(a)
     if arts:  # 법률은 찾았지만 정하는 조문이 다른 법령(하위 규정 등)에 있을 수 있다
         own = {a[0] for a in arts}
