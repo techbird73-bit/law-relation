@@ -82,6 +82,17 @@ class Resolver:
         for lid, name in rows:
             self.by_name.setdefault(re.sub(r"\s+", "", name), []).append((lid, name))
         self.cache = {}
+        self.titles = None
+
+    def title_starts(self, term: str) -> list:
+        """모든 현행 법률·시행령·시행규칙에서 제목이 용어로 시작하는 조문(처음 부를 때 제목만 한 번 읽는다)."""
+        if self.titles is None:
+            self.titles = self.conn.execute(
+                "select a.id, l.name, a.jo_no, a.jo_branch, a.title, left(a.content, 200) from articles a join laws l on l.id = a.law_id "
+                "where l.source = 'law' and l.status = '현행' and not a.is_addendum and not a.is_deleted "
+                "and a.article_key not like 'tbl:%%' and a.title is not null").fetchall()
+        t = re.sub(r"\s+", "", term)
+        return [a for a in self.titles if re.sub(r"\s+", "", a[4]).startswith(t)]
 
     def system(self, law_name: str):
         base = SUB.sub("", re.sub(r"\s+", "", law_name.strip("「」 ")))
@@ -195,17 +206,36 @@ VERIFY_SCHEMA = {"type": "object", "properties": {"후보": {"type": "integer"},
                  "required": ["후보", "필요도", "근거"], "additionalProperties": False}
 
 
-def candidates(res: "Resolver", term: str, law: str, top: int = 15) -> list:
-    """정하는 조문 후보: 점수 상위. 점수가 붙은 것이 적으면 정의 조항·앞 조문으로 채운다."""
+def parts(term: str) -> list[str]:
+    """네 글자 한자어 합성어를 두 낱말로. '공소제기' → ['공소', '제기']. 본문에 낱말이 떨어져 나오는 조문(공소는 검사가 제기하여)을 잡는다."""
+    t = re.sub(r"\s+", "", term)
+    return [t[:2], t[2:]] if len(t) == 4 else []
+
+
+def candidates(res: "Resolver", term: str, law: str, top: int = 25, outside: int = 5) -> list:
+    """정하는 조문 후보.
+    v1(15개, 용어·줄기가 그대로 나오는 조문만)은 제목에 용어가 없는 정답(국가소추주의 제246조 등)을 놓쳤다.
+    v2: 구성 낱말이 함께 나오는 조문에 점수를 더하고 25개로 늘리며, 다른 법령에서 제목이 용어로 시작하는 조문을 몇 개 더한다."""
     arts = res.system(law)
-    st = stems(term)
-    scored = sorted(((score_article(st, a[4], a[5]), i, a) for i, a in enumerate(arts)), key=lambda x: (-x[0], x[1]))
+    st, ps = stems(term), parts(term)
+
+    def score(a):
+        s = score_article(st, a[4], a[5])
+        body = re.sub(r"\s+", "", a[5] or "")
+        if ps and all(p in body for p in ps):
+            s += 30 + (20 if re.search(re.escape(ps[0]) + r"[은는이가을를의에]", body) else 0)
+        return s
+
+    scored = sorted(((score(a), i, a) for i, a in enumerate(arts)), key=lambda x: (-x[0], x[1]))
     picked = [a for s, _, a in scored if s > 0][:top]
     for a in arts:
         if len(picked) >= top:
             break
         if a not in picked and (a[4] or "") in ("정의", "목적"):
             picked.append(a)
+    if arts:  # 법률은 찾았지만 정하는 조문이 다른 법령(하위 규정 등)에 있을 수 있다
+        own = {a[0] for a in arts}
+        picked += [a for a in res.title_starts(st[0]) if a[0] not in own][:outside]
     return picked
 
 
@@ -218,7 +248,7 @@ def verify_text(it: dict, cands: list) -> str:
     return "\n".join(lines)
 
 
-def verify(limit: float):
+def verify(limit: float, tag: str = "v2"):
     import psycopg
     c = jb.client()
     rows = [json.loads(l) for l in open(OUT_DIR / "concept_pilot.jsonl", encoding="utf-8")]
@@ -251,7 +281,7 @@ def verify(limit: float):
             if spent > limit:
                 print(f"상한 ${limit} 넘음, 멈춤", flush=True)
                 break
-    path = OUT_DIR / "concept_pilot_verified.jsonl"
+    path = OUT_DIR / f"concept_pilot_verified_{tag}.jsonl"
     with open(path, "w", encoding="utf-8") as f:
         for r in out:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
@@ -265,6 +295,7 @@ def main():
     ap = argparse.ArgumentParser(description="개념 차용 관계 찾기(시범)")
     ap.add_argument("--pilot", type=int, default=0, help="이만큼 조문으로 1·2단계 시범")
     ap.add_argument("--verify", action="store_true", help="시범에서 나온 새 관계에 3단계(정하는 조문 고르기·필요도) 시범")
+    ap.add_argument("--tag", default="v2", help="3단계 결과 파일 꼬리표")
     ap.add_argument("--seed", type=float, default=0.1117)
     ap.add_argument("--limit", type=float, default=0.3)
     args = ap.parse_args()
@@ -272,7 +303,7 @@ def main():
     if args.pilot:
         pilot(args.pilot, args.seed, args.limit)
     if args.verify:
-        verify(args.limit)
+        verify(args.limit, args.tag)
     print(f"{time.time() - t:.0f}s", flush=True)
 
 
