@@ -155,3 +155,22 @@ create policy "로그인 사용자 읽기" on terms for select to authenticated 
 create policy "로그인 사용자 읽기" on change_events for select to authenticated using (true);
 create policy "로그인 사용자 읽기" on review_queue for select to authenticated using (true);
 create policy "로그인 사용자 검토" on review_queue for update to authenticated using (true);
+
+-- 공개 웹(읽기 전용 계정 web_reader, 2026-11-17). 계정 자체는 비밀번호가 있어 여기 적지 않고 손으로 만든다.
+-- create role web_reader login password '...' noinherit; alter role web_reader set statement_timeout = '60s';
+grant usage on schema public to web_reader;
+grant select on laws, articles, relations to web_reader;
+create policy web_reader_read on laws for select to web_reader using (true);
+create policy web_reader_read on articles for select to web_reader using (true);
+create policy web_reader_read on relations for select to web_reader using (true);
+
+-- 관계가 많은 법령 체계의 관계도 데이터를 미리 만들어 gzip JSON으로 둔다. 관계를 다시 적재하면 다시 만든다.
+create table graph_cache (
+  name       text primary key,             -- 법률 이름(체계 대표)
+  data       bytea not null,               -- 관계도 JSON(gzip)
+  n_edges    int not null,
+  built_at   timestamptz not null default now()
+);
+alter table graph_cache enable row level security;
+grant select on graph_cache to web_reader;
+create policy web_reader_read on graph_cache for select to web_reader using (true);
