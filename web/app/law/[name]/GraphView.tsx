@@ -35,7 +35,16 @@ export default function GraphView({ name }: { name: string }) {
         <span className="sub" id="summary"></span>
         {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
         <a className="btn card-dl" href={`/api/card?name=${encodeURIComponent(name)}`} download
-          title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">연관법령카드 내려받기(엑셀)</a>
+          title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">
+          {/* 표 문서 위에 아래 화살표: 엑셀 파일을 내려받는다는 뜻 */}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+            <path d="M14 3v6h6" />
+            <path d="M12 12v6M9 15.5l3 3 3-3" />
+          </svg>
+          연관법령카드 내려받기
+          <span className="tag">XLSX</span>
+        </a>
         {state !== "ok" && (
           <span className="sub" role="status">{state === "loading" ? "관계를 불러오는 중입니다… 관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." : state}</span>
         )}

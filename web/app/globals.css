@@ -3,6 +3,7 @@
   --bg: #f4f6f9; --panel: #ffffff; --line: #d7dde6; --ink: #18222f; --muted: #5b6878; --accent: #1f4e8c;
   --accent-soft: #e3ecf8; --own: #1f4e8c; --other: #8a97a8; --ordin: #c9902a; --whole: #6d5aa8;
   --e-cite: #3a76c4; --e-internal: #9aa6b4; --e-deleg: #2f8a5b; --e-special: #d0662a; --e-similar: #8e44ad; --e-coamend: #b03a48; --e-concept: #0f8a8a;
+  --xl: #1d7a46; --xl-hover: #15623a; --xl-ink: #ffffff; /* 엑셀 내려받기 버튼(엑셀을 떠올리는 초록) */
   --font-text: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-head: "IBM Plex Sans KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
 }
@@ -10,11 +11,13 @@
   --bg: #11161d; --panel: #18202a; --line: #2b3644; --ink: #e4e9f0; --muted: #94a2b4; --accent: #7fb0f0;
   --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
   --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783; --e-concept: #4cc7c7;
+  --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12;
   color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #11161d; --panel: #18202a; --line: #2b3644; --ink: #e4e9f0; --muted: #94a2b4; --accent: #7fb0f0;
   --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
   --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783; --e-concept: #4cc7c7;
+  --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12;
   color-scheme: dark }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -115,7 +118,17 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .graph-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
 .graph-page header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
 .graph-page h1 { font-family: var(--font-head); font-size: 1.35rem; margin: 0; text-wrap: balance; }
-.graph-page .card-dl { text-decoration: none; font-size: .9rem; font-weight: 600; white-space: nowrap; }
+/* 연관법령카드 내려받기: 엑셀 초록 바탕 + 아이콘 + XLSX 꼬리표로 눈에 띄게(2026-11-18 사용자 요청) */
+.graph-page a.btn.card-dl { display: inline-flex; align-items: center; gap: 8px; align-self: center; text-decoration: none;
+  font-size: .92rem; font-weight: 700; white-space: nowrap; padding: 7px 14px 7px 11px; border-radius: 8px;
+  border: 0; background: var(--xl); color: var(--xl-ink); box-shadow: 0 2px 6px rgb(0 0 0 / .18);
+  transition: background .15s, transform .15s, box-shadow .15s; }
+.graph-page a.btn.card-dl:hover { background: var(--xl-hover); transform: translateY(-1px); box-shadow: 0 4px 10px rgb(0 0 0 / .22); }
+.graph-page a.btn.card-dl:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card-dl svg { width: 20px; height: 20px; flex: none; }
+.card-dl .tag { font-size: .7rem; font-weight: 700; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px;
+  background: var(--xl-ink); color: var(--xl); }
+@media (prefers-reduced-motion: reduce) { .graph-page a.btn.card-dl, .graph-page a.btn.card-dl:hover { transition: none; transform: none; } }
 /* 관계도 상단 검색창: 잘 보이게 크게, 테두리는 강조색(2026-11-17 사용자 요청) */
 .searchform.mini { margin: 0 0 0 auto; width: min(100%, 440px); gap: 6px; }
 .searchform.mini input { font-size: 1rem; padding: 9px 14px; border: 2px solid var(--accent); border-radius: 8px; }
