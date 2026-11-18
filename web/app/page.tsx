@@ -28,12 +28,18 @@ const KIND_CARDS: [string, string, string][] = [
 // 검색 결과는 한 번에 이만큼씩 보여 주고 '더 보기'로 늘린다
 const PAGE = 60;
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string; sort?: string; org?: string; n?: string }> }) {
+// 같은 이름이 주소에 여러 번 오면(?q=a&q=b) 배열이 되므로 문자열 하나로 맞춘다
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+type Params = Record<"q" | "sort" | "org" | "n", string | string[] | undefined>;
+
+export default async function Home({ searchParams }: { searchParams: Promise<Partial<Params>> }) {
   const sp = await searchParams;
-  const q = sp.q ?? "";
-  const sort = isSort(sp.sort) ? sp.sort : "rel";
-  const org = sp.org ?? "";
-  const n = Math.max(PAGE, Math.floor(Number(sp.n) / PAGE) * PAGE || PAGE);
+  const q = one(sp.q).trim();
+  const sortParam = one(sp.sort);
+  const sort = isSort(sortParam) ? sortParam : "rel";
+  const org = one(sp.org);
+  const n = Math.max(PAGE, Math.floor(Number(one(sp.n)) / PAGE) * PAGE || PAGE);
   const [all, orgs] = q ? await Promise.all([searchSystems(q, sort, org), authorities()]) : [[], []];
   const hits = all.slice(0, n);
   const more = new URLSearchParams({ q, ...(sort !== "rel" && { sort }), ...(org && { org }), n: String(n + PAGE) });

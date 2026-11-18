@@ -21,24 +21,22 @@ export function isSort(s: string | undefined): s is SortKey {
 
 // rows는 관련도순(이름이 짧은 순)으로 온다. 체계 정보(소관부처·날짜)는 법률 것을, 법률이 검색에 없으면 처음 나온 법령 것을 쓴다
 export function groupSystems(rows: LawRow[], sort: SortKey, org: string): SystemHit[] {
-  const by = new Map<string, SystemHit & { own: boolean }>();
+  const by = new Map<string, SystemHit>();
   for (const r of rows) {
     const b = baseName(r.name);
-    const own = r.name === b;
     let hit = by.get(b);
     if (!hit) {
-      hit = { base: b, members: [], authority: "", promulgated: "", effective: "", own: false };
+      hit = { base: b, members: [], authority: "", promulgated: "", effective: "" };
       by.set(b, hit);
     }
     hit.members.push(r.name);
-    if (own || (!hit.own && hit.members.length === 1)) {
+    if (r.name === b || hit.members.length === 1) {
       hit.authority = r.authority ?? "";
       hit.promulgated = r.promulgated ?? "";
       hit.effective = r.effective ?? "";
-      hit.own = own;
     }
   }
-  let hits: SystemHit[] = [...by.values()].map(({ own: _own, ...h }) => h);
+  let hits = [...by.values()];
   if (org) hits = hits.filter((h) => h.authority === org);
   const byName = (a: SystemHit, b: SystemHit) => a.base.localeCompare(b.base, "ko");
   // 날짜가 없는 체계는 어느 정렬에서든 맨 뒤로 보낸다

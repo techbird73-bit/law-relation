@@ -25,6 +25,8 @@ export default function SearchOptions({ q, sort, org, orgs }: { q: string; sort:
         소관부처
         <select value={org} onChange={(e) => go({ org: e.target.value })}>
           <option value="">전체</option>
+          {/* 주소에 목록에 없는 부처가 들어와도 지금 거른 값이 보이게 한다 */}
+          {org && !orgs.includes(org) && <option value={org}>{org}</option>}
           {orgs.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
       </label>
