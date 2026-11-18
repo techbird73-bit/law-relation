@@ -33,6 +33,9 @@ export default function GraphView({ name }: { name: string }) {
         <h1 id="title">{name} 관계도</h1>
         {/* summary는 mount()가 채운다. React가 다시 그려도 덮어쓰지 않게 상태 문구는 따로 둔다 */}
         <span className="sub" id="summary"></span>
+        {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
+        <a className="btn card-dl" href={`/api/card?name=${encodeURIComponent(name)}`} download
+          title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">연관법령카드 내려받기(엑셀)</a>
         {state !== "ok" && (
           <span className="sub" role="status">{state === "loading" ? "관계를 불러오는 중입니다… 관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." : state}</span>
         )}
