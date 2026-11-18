@@ -82,6 +82,15 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .home-body .hits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 14px 8px; }
 .home-body .hits a { font-size: 1.25rem; font-weight: 600; }
 .home-body .hits .sub { font-size: 1rem; }
+.home-body .hits .dates { margin-left: auto; font-variant-numeric: tabular-nums; }
+.search-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 36px 0 14px; }
+.search-head .sec-title { margin: 0; }
+.search-opts { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.search-opts label { display: flex; align-items: center; gap: 6px; font-size: .95rem; color: var(--muted); }
+.search-opts select { font: inherit; font-size: .95rem; color: var(--ink); background: var(--panel); padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 6px; max-width: 14rem; }
+.home-body .more { text-align: center; margin: 18px 0 0; }
+.home-body .more .btn { font-size: 1rem; padding: 10px 22px; }
 .home-body .hint { font-size: 1.05rem; }
 .kinds { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .kinds li { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--k); border-radius: 10px; padding: 14px 16px; }

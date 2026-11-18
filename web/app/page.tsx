@@ -1,7 +1,9 @@
 // 첫 화면: LawWeave 표어와 검색. 법령 이름·약칭으로 찾아 체계(법률·시행령·시행규칙) 관계도로 들어간다
 import Link from "next/link";
-import { searchSystems } from "@/lib/search";
+import { authorities, searchSystems } from "@/lib/search";
+import { isSort } from "@/lib/searchSort";
 import { LogoMark, Wordmark } from "./Logo";
+import SearchOptions from "./SearchOptions";
 
 // 배경의 별자리 모양 관계망(꾸밈). 점 = 조문, 선 = 관계
 const DOTS: [number, number, number][] = [
@@ -23,9 +25,18 @@ const KIND_CARDS: [string, string, string][] = [
   ["동반개정이력", "e-coamend", "과거에 같은 개정으로 함께 고쳐진 적이 있는 조문"],
 ];
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { q = "" } = await searchParams;
-  const hits = q ? await searchSystems(q) : [];
+// 검색 결과는 한 번에 이만큼씩 보여 주고 '더 보기'로 늘린다
+const PAGE = 60;
+
+export default async function Home({ searchParams }: { searchParams: Promise<{ q?: string; sort?: string; org?: string; n?: string }> }) {
+  const sp = await searchParams;
+  const q = sp.q ?? "";
+  const sort = isSort(sp.sort) ? sp.sort : "rel";
+  const org = sp.org ?? "";
+  const n = Math.max(PAGE, Math.floor(Number(sp.n) / PAGE) * PAGE || PAGE);
+  const [all, orgs] = q ? await Promise.all([searchSystems(q, sort, org), authorities()]) : [[], []];
+  const hits = all.slice(0, n);
+  const more = new URLSearchParams({ q, ...(sort !== "rel" && { sort }), ...(org && { org }), n: String(n + PAGE) });
   return (
     <main className="home">
       <section className="hero">
@@ -54,17 +65,34 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
         </div>
       </section>
       <div className="home-body">
-        {q && !hits.length && <p className="hint">“{q}”이(가) 들어간 현행 법령이 없습니다.</p>}
-        {q && hits.length > 0 && <h2 className="sec-title">“{q}” 검색 결과 <span>{hits.length}개 체계</span></h2>}
+        {q && (
+          <div className="search-head">
+            <h2 className="sec-title">
+              “{q}” 검색 결과 <span>{all.length ? `전체 ${all.length.toLocaleString()}개 체계 중 1~${hits.length}` : "0개"}</span>
+            </h2>
+            <SearchOptions q={q} sort={sort} org={org} orgs={orgs} />
+          </div>
+        )}
+        {q && !hits.length && <p className="hint">“{q}”이(가) 들어간 현행 법령이 {org ? `${org} 소관에는 ` : ""}없습니다.</p>}
         {hits.length > 0 && (
           <ul className="hits">
             {hits.map((h) => (
               <li key={h.base}>
                 <Link href={`/law/${encodeURIComponent(h.base)}`}>{h.base}</Link>
                 <span className="sub">{h.authority} · {h.members.length}개 법령</span>
+                <span className="sub dates">
+                  {h.promulgated && <>공포 {h.promulgated}</>}
+                  {h.promulgated && h.effective && " · "}
+                  {h.effective && <>시행 {h.effective}</>}
+                </span>
               </li>
             ))}
           </ul>
+        )}
+        {all.length > hits.length && (
+          <p className="more">
+            <Link href={`/?${more}`} scroll={false} className="btn">더 보기 ({(all.length - hits.length).toLocaleString()}개 남음)</Link>
+          </p>
         )}
         <h2 className="sec-title">무엇을 이어 주나요</h2>
         <ul className="kinds">
