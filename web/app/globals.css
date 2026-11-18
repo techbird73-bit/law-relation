@@ -162,7 +162,10 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .panel h2 { font-family: var(--font-head); font-size: .8rem; letter-spacing: .04em; color: var(--muted); margin: 0; padding: 10px 12px 6px; }
 #list { overflow: auto; padding: 0 6px 8px; }
 #search { margin: 0 12px 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
-.law-head { font-family: var(--font-head); font-weight: 600; font-size: .78rem; color: var(--muted); padding: 10px 6px 4px; }
+/* 법률·시행령·시행규칙 묶음 제목: 조문과 확실히 구분되게 크고 굵게, 밑줄로 묶음을 나눈다 */
+.law-head { font-family: var(--font-head); font-weight: 700; font-size: .95rem; color: var(--accent); padding: 14px 6px 6px;
+  margin-bottom: 4px; border-bottom: 2px solid var(--accent-soft); }
+.law-head:first-child { padding-top: 6px; }
 .art { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 0; background: none;
   color: var(--ink); font: inherit; padding: 5px 6px; border-radius: 5px; cursor: pointer; }
 .art:hover, .art:focus-visible { background: var(--accent-soft); outline: none; }
@@ -175,7 +178,8 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .graph-bar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px;
   pointer-events: none; z-index: 2; }
 .graph-bar > * { pointer-events: auto; }
-.crumb { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: .82rem; }
+.crumb { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: .82rem;
+  max-width: 34rem; white-space: pre-line; line-height: 1.5; } /* 설명이 길면 두 줄로 접는다 */
 .crumb:empty { display: none; }
 #detail { overflow: auto; padding: 0 12px 12px; }
 #detail h3 { font-family: var(--font-head); font-size: 1rem; margin: 4px 0 2px; }

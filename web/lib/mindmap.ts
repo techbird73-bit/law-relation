@@ -371,7 +371,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const r = makeRoot(`${D.system} 체계`, branches);
     prepareFold("", r, true);
     draw(layoutTree(r), keep);
-    $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용) · 숫자 = 관계 수(가지 숫자의 합 = 전체 탭) · 소관기관을 누르면 펼치고 접어요";
+    $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용)\n숫자 = 관계 수(가지 숫자의 합 = 전체 탭) · 소관기관을 누르면 펼치고 접어요";
     showOverviewDetail(perLaw);
     drawList(search.value.trim());
   }
