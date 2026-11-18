@@ -3,13 +3,15 @@
 import cytoscape from "cytoscape";
 import type { Graph } from "./graph";
 import { baseName } from "./labels";
+import { kindNo } from "./cardRows";
 import { TAB_HELP } from "./tabHelp";
 import { highlight } from "./highlight";
 
 export function mount(root: HTMLElement, D: Graph): () => void {
   const $ = (id: string) => root.querySelector("#" + id) as HTMLElement;
   const LAWS: Record<number, any> = Object.fromEntries(D.laws.map((l) => [l.id, l]));
-  const OWN = D.laws.filter((l) => l.own);
+  // 체계 안 법령은 법률 → 시행령 → 시행규칙 순서로 보인다(이름 가나다순이면 시행규칙이 시행령보다 앞선다)
+  const OWN = D.laws.filter((l) => l.own).sort((a, b) => kindNo(a.name) - kindNo(b.name));
   // 관계 종류 → 색 토큰과 묶음 이름
   const KINDS: [string, string, string][] = [
     ["피인용", "e-cite", "인용·피인용"], ["인용", "e-cite", "인용·피인용"],
