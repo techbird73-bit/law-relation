@@ -96,12 +96,17 @@ class Resolver:
     def title_starts(self, term: str) -> list:
         """모든 현행 법률·시행령·시행규칙에서 제목이 용어로 시작하는 조문(처음 부를 때 제목만 한 번 읽는다)."""
         if self.titles is None:
-            self.titles = self.conn.execute(
+            rows = self.conn.execute(
                 "select a.id, l.name, a.jo_no, a.jo_branch, a.title, left(a.content, 200) from articles a join laws l on l.id = a.law_id "
                 "where l.source = 'law' and l.status = '현행' and not a.is_addendum and not a.is_deleted "
-                "and a.article_key not like 'tbl:%%' and a.title is not null").fetchall()
+                "and a.article_key not like 'tbl:%%' and a.title is not null order by a.id").fetchall()  # 순서를 고정해야 돌릴 때마다 같은 후보를 고른다
+            # 공백 뺀 제목은 한 번만 만들고, 같은 용어는 다시 훑지 않는다(행정규칙 적재에서 용어마다 수십만 제목을 훑어 17시간 넘게 걸렸다)
+            self.titles = [(re.sub(r"\s+", "", a[4]), a) for a in rows]
+            self.starts = {}
         t = re.sub(r"\s+", "", term)
-        return [a for a in self.titles if re.sub(r"\s+", "", a[4]).startswith(t)]
+        if t not in self.starts:
+            self.starts[t] = [a for nt, a in self.titles if nt.startswith(t)]
+        return self.starts[t]
 
     def system(self, law_name: str):
         base = SUB.sub("", re.sub(r"\s+", "", law_name.strip("「」 ")))
@@ -112,7 +117,7 @@ class Resolver:
         if ids:
             arts = self.conn.execute(
                 "select a.id, l.name, a.jo_no, a.jo_branch, a.title, a.content from articles a join laws l on l.id = a.law_id "
-                "where a.law_id = any(%s) and not a.is_addendum and not a.is_deleted and a.article_key not like 'tbl:%%'",
+                "where a.law_id = any(%s) and not a.is_addendum and not a.is_deleted and a.article_key not like 'tbl:%%' order by a.id",
                 (ids,)).fetchall()
         self.cache[base] = arts
         return arts
@@ -244,7 +249,7 @@ def candidates(res: "Resolver", term: str, law: str, top: int = 25, outside: int
             break
         if a not in picked and (a[4] or "") == "정의":
             picked.append(a)
-    if arts:  # 법률은 찾았지만 정하는 조문이 다른 법령(하위 규정 등)에 있을 수 있다
+    if arts and outside:  # 법률은 찾았지만 정하는 조문이 다른 법령(하위 규정 등)에 있을 수 있다
         own = {a[0] for a in arts}
         picked += [a for a in res.title_starts(st[0]) if a[0] not in own][:outside]
     return picked
@@ -437,17 +442,22 @@ def relation_rows(conn, generic_min: int = 300):
     res = Resolver(conn)
     law_id = {re.sub(r"\s+", "", n): i for i, n in conn.execute(
         "select id, name from laws where status = '현행' and source = 'law'").fetchall()}
-    out, seen = [], set()
+    out, seen, memo = [], set(), {}
     for it in items:
         base = base_name(it["정하는법률"])
         if base not in law_id:
             continue  # 정하는 법률을 못 찾음(지어낸 이름 등)
         st = stems(it["용어"])
-        cands = candidates(res, it["용어"], it["정하는법률"], top=3, outside=0)
-        cands = [a for a in cands if score_article(st, a[4], a[5]) > 0 or (parts(it["용어"]) and all(
-            p in re.sub(r"\s+", "", a[5] or "") for p in parts(it["용어"])))]
-        if not cands:
-            cands = res.title_starts(st[0])[:1]
+        # 후보는 (용어, 정하는 법률)로만 정해진다. 같은 쌍이 여러 조문에 나오므로 한 번만 계산한다
+        mk = (it["용어"], it["정하는법률"])
+        if mk not in memo:
+            cands = candidates(res, it["용어"], it["정하는법률"], top=3, outside=0)
+            cands = [a for a in cands if score_article(st, a[4], a[5]) > 0 or (parts(it["용어"]) and all(
+                p in re.sub(r"\s+", "", a[5] or "") for p in parts(it["용어"])))]
+            if not cands:
+                cands = res.title_starts(st[0])[:1]
+            memo[mk] = cands
+        cands = memo[mk]
         dst = cands[0] if cands else None
         key = (it["src"]["id"], dst[0] if dst else None, base)
         if key in seen:
