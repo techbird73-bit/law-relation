@@ -55,7 +55,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const tabInfo: { g: string; b: HTMLButtonElement; color: string }[] = [];
   function paintTabs() {
     tabInfo.forEach(({ g, b, color }) => {
-      const n = g === "전체" ? GROUPS.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
+      // '전체'는 처음 화면에 켜진 종류를 모두 더한다(자치법규 묶음 포함). 관계도의 왼쪽·오른쪽·유사 가지와 같은 체계 안 관계를 더하면 이 숫자가 된다
+      const n = g === "전체" ? ALL.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
       b.disabled = !n && g !== "전체";
       b.innerHTML = (color ? `<i style="background:var(--${color})"></i>` : "") + `${g} <span class="n">${n.toLocaleString()}</span>`;
     });
@@ -321,9 +322,11 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   function overview(keep?: any) {
     current = null; setHash(""); shown = null; selRef = null;
     const per: Record<string, Record<number, number>> = { dep: {}, aff: {}, none: {} }, perLaw: Record<number, number> = {};
+    // 다른 법령으로 가지 않는 관계(같은 체계 조문·자기 법령 전체·대상 미상)는 개요에 그리지 않고 수만 따로 알린다
+    const inner: Graph["edges"] = [];
     visibleEdges().forEach((e) => {
       const ol: number | null = !e.to ? null : D.others[e.to] ? D.others[e.to].law : e.to.startsWith("l:") ? +e.to.slice(2) : null;
-      if (ol == null || (LAWS[ol] && LAWS[ol].own)) return;
+      if (ol == null || (LAWS[ol] && LAWS[ol].own)) { inner.push(e); return; }
       const s = per[sideOf(e.kind)];
       s[ol] = (s[ol] || 0) + 1;
       perLaw[ol] = (perLaw[ol] || 0) + 1;
@@ -346,10 +349,10 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const r = makeRoot(`${D.system} 체계`, branches);
     prepareFold("", r, true);
     draw(layoutTree(r), keep);
-    // 개요는 다른 법령과의 관계만 그린다. 같은 체계 안 관계 수는 따로 알려 탭 숫자와 맞춰 볼 수 있게 한다
-    const inner = edgeCount(visibleEdges().filter((e) => !!e.to && !!D.articles[e.to]));
+    // 개요는 다른 법령과의 관계만 그린다. 그리지 않은 관계 수를 따로 알려 가지 숫자의 합이 탭 숫자와 맞게 한다
+    const innerN = edgeCount(inner);
     $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용) · 숫자 = 관계 수" +
-      (inner ? ` · 같은 체계 안 관계 ${inner.toLocaleString()}개는 조문을 고르면 보여요` : "") + " · 소관기관을 누르면 펼치고 접어요";
+      (innerN ? ` · 같은 체계 안 관계 ${innerN.toLocaleString()}개는 조문을 고르면 보여요` : "") + " · 소관기관을 누르면 펼치고 접어요";
     showOverviewDetail(perLaw);
     drawList(search.value.trim());
   }
