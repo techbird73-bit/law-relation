@@ -35,26 +35,54 @@ async function fetchRelations(lawId: number): Promise<RelRow[]> {
   return [...out, ...inc, ...whole.map((r) => ({ ...r, whole: true }))];
 }
 
+const TOP = 6; // 첫 데이터 줄(1 제목, 2 안내, 3 도움말, 4 법령명, 5 머리줄)
 const BORDER = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } } as const;
 const fill = (argb: string) => ({ type: "pattern", pattern: "solid", fgColor: { argb } }) as const;
 
-// 옛 양식과 같은 모양: 제목, 법령명, 머리줄, 같은 조문의 조문·제목 칸 병합
+// 시트마다 맨 위 상자에 넣는 도움말: [굵게 보일 이름, 설명]. 연관유형 순서는 카드 정렬 순서(cardRows의 TYPE_ORDER)와 같다
+const HELP: [string, string][] = [
+  ["보는 법", "한 줄이 '이 조문'과 '연관법령' 칸 조문 사이의 관계 하나입니다. 같은 상대와 여러 관계가 있으면 연관유형을 '·'로 이어 적습니다(예: 위임·인용)."],
+  ["피인용", "다른 조문이 이 조문을 인용합니다. 이 조문을 고치면 그 조문도 함께 살펴봐야 합니다."],
+  ["특례", "다른 법령이 이 조문의 예외를 정해 두었습니다."],
+  ["위임", "이 조문이 하위 법령(시행령·시행규칙·고시 등)에 세부 사항을 정하도록 맡깁니다."],
+  ["상위 위임", "상위 법령 조문이 이 조문에 정하도록 맡긴 사항입니다."],
+  ["인용", "이 조문이 다른 조문을 인용합니다. 그 조문이 바뀌면 이 조문을 살펴봐야 합니다."],
+  ["특례(예외를 둠)", "이 조문이 다른 법령 조문의 예외를 정합니다."],
+  ["개념차용 / 개념차용됨", "이 조문이 다른 법령이 정의한 용어를 빌려 씁니다 / 이 조문이 정의한 용어를 다른 법령이 빌려 씁니다."],
+  ["유사제도 / 유사규정", "목적이나 내용이 비슷한 제도·규정입니다(인공지능이 판정). 개정할 때 함께 견주어 볼 만한 조문입니다."],
+  ["동반개정이력", "지난 개정 때 이 조문과 함께 고쳐진 적이 있는 조문입니다."],
+  ["자치법규", "이 조문과 연결된 조례·규칙입니다. 조문마다 건수만 적고, 전체 목록은 '자치법규-' 시트에 있습니다."],
+  ["※ 표시", "※추정: 약칭이나 조문 번호를 짐작해 이은 관계입니다. ※미수록·※대상 미상: 인용한 법령이나 조문을 찾지 못해 원문 표기를 그대로 적었습니다."],
+];
+
+// 옛 양식과 같은 모양: 제목, 안내, 도움말 상자, 법령명, 머리줄, 같은 조문의 조문·제목 칸 병합
 function writeSheet(wb: ExcelJS.Workbook, title: string, lawName: string, rows: CardRow[], note: string,
   header = ["조문", "연관내용", "연관법령", "연관유형", "연관소관부처"]) {
   const ws = wb.addWorksheet(title);
   ws.columns = [17, 31, 74, 13.5, 20].map((width) => ({ width }));
   Object.assign(ws.getCell("A1"), { value: "* 조문별 연관법령", font: { bold: true, size: 18, color: { argb: "FF00008B" } } });
   Object.assign(ws.getCell("A2"), { value: note, font: { size: 10, color: { argb: "FF666666" } } });
-  Object.assign(ws.getCell("A3"), { value: lawName, font: { bold: true, size: 14, color: { argb: "FF00008B" } } });
-  header.forEach((h, i) => Object.assign(ws.getCell(4, i + 1), {
+  // 도움말 상자: A3:E3을 하나로 합쳐 테두리와 옅은 바탕을 두고, 이름은 굵게 쓴다
+  ws.mergeCells("A3:E3");
+  Object.assign(ws.getCell("A3"), {
+    value: { richText: HELP.flatMap(([k, v], i) => [
+      { text: (i ? "\n" : "") + k, font: { bold: true, size: 10, color: { argb: "FF00008B" } } },
+      { text: `  ${v}`, font: { size: 10 } },
+    ]) },
+    alignment: { vertical: "top", wrapText: true }, fill: fill("FFF5F7FB"),
+    border: { top: { style: "medium" }, left: { style: "medium" }, bottom: { style: "medium" }, right: { style: "medium" } },
+  });
+  ws.getRow(3).height = HELP.length * 14 + 6;
+  Object.assign(ws.getCell("A4"), { value: lawName, font: { bold: true, size: 14, color: { argb: "FF00008B" } } });
+  header.forEach((h, i) => Object.assign(ws.getCell(TOP - 1, i + 1), {
     value: h, font: { bold: true, size: 12 }, fill: fill("FFE6E6FA"), border: BORDER, alignment: { horizontal: "center" },
   }));
   const keyStyle = { font: { bold: true, size: 12 }, fill: fill("FFFFFFE0"), border: BORDER,
     alignment: { horizontal: "center", vertical: "middle", wrapText: true } } as const;
   const cellStyle = { font: { size: 12 }, border: BORDER, alignment: { vertical: "middle", wrapText: true } } as const;
-  let start = 5;
+  let start = TOP;
   rows.forEach(([, jo, ttl, other, type, auth], i) => {
-    const r = 5 + i;
+    const r = TOP + i;
     [jo, ttl].forEach((v, c) => Object.assign(ws.getCell(r, c + 1), { value: v, ...keyStyle }));
     [other, type, auth].forEach((v, c) => Object.assign(ws.getCell(r, c + 3), { value: v, ...cellStyle }));
     const last = i === rows.length - 1 || rows[i + 1][0] !== rows[i][0];

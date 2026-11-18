@@ -13,16 +13,17 @@ export type CardRow = [string, string, string, string, string, string];
 
 // 같은 조문 안에서 보이는 순서. 개정할 때 깨지기 쉬운 쪽(나를 가리키는 조문)을 먼저 둔다
 const TYPE_ORDER = ["피인용", "특례", "위임", "상위 위임", "인용", "특례(예외를 둠)", "개념차용됨", "개념차용",
-  "유사제도(상)", "유사제도(중)", "유사규정(상)", "유사규정(중)", "동반개정이력", "자치법규"];
+  "유사제도", "유사규정", "동반개정이력", "자치법규"];
 const ORDER = new Map(TYPE_ORDER.map((t, i) => [t, i]));
 const ord = (t: string) => ORDER.get(t) ?? 99;
 const KIND_NAMES: Record<number, string> = { 2: "법률", 3: "시행령", 4: "시행규칙" };
 
 /** 연관유형. 카드의 특례는 다른 법이 이 조문의 예외를 둔 관계 */
-export function relationLabel(type: string, scope: string | null, incoming: boolean, necessity: string | null): string {
+export function relationLabel(type: string, scope: string | null, incoming: boolean): string {
   if (type === "위임") return incoming ? "상위 위임" : "위임";
   if (type === "특례") return incoming ? "특례" : "특례(예외를 둠)";
-  if (type === "유사제도" || type === "유사규정") return necessity ? `${type}(${necessity})` : type;
+  // 유사제도·유사규정은 필요도(상·중)를 붙이지 않는다(2026-11-18 사용자 결정. 필요도 '하'는 카드에서 이미 빠진다)
+  if (type === "유사제도" || type === "유사규정") return type;
   if (type === "개념차용") return incoming ? "개념차용됨" : "개념차용";
   if (type === "동반개정이력") return type;
   const base = incoming ? "피인용" : "인용";
@@ -47,7 +48,7 @@ function mergeSameTarget(rels: RelRow[]): [CardRow, string | null][] {
     const k = JSON.stringify([...key, ...target]);
     let g = groups.get(k);
     if (!g) groups.set(k, (g = { row: key, r, types: new Set(), parts: [] }));
-    g.types.add(relationLabel(r.type, r.scope, r.incoming, r.necessity));
+    g.types.add(relationLabel(r.type, r.scope, r.incoming));
     if (r.o_part && !g.parts.includes(r.o_part)) g.parts.push(r.o_part);
   }
   return [...groups.values()].map(({ row, r, types, parts }) => {

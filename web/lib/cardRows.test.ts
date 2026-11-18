@@ -10,10 +10,10 @@ const rel = (p: Partial<RelRow>): RelRow => ({
 });
 
 test("연관유형 이름", () => {
-  assert.equal(relationLabel("위임", "외부", true, null), "상위 위임");
-  assert.equal(relationLabel("유사제도", "외부", false, "상"), "유사제도(상)");
-  assert.equal(relationLabel("개념차용", "외부", true, null), "개념차용됨");
-  assert.equal(relationLabel("인용", "외부", true, null), "피인용");
+  assert.equal(relationLabel("위임", "외부", true), "상위 위임");
+  assert.equal(relationLabel("유사제도", "외부", false), "유사제도");
+  assert.equal(relationLabel("개념차용", "외부", true), "개념차용됨");
+  assert.equal(relationLabel("인용", "외부", true), "피인용");
 });
 
 test("같은 상대는 한 줄로 묶고 항을 모으며, 자치법규는 조문마다 접는다", () => {
@@ -26,7 +26,7 @@ test("같은 상대는 한 줄로 묶고 항을 모으며, 자치법규는 조�
     rel({ o_name: null, dst_text: "「없는법」 제9조", note: "미수록", o_key: null, o_jo: null }),
   ], true);
   assert.deepEqual(main.map((r) => r.slice(1)), [
-    ["제1조", "목적", "나법 시행령 제7조", "유사제도(중)", "행정안전부"],
+    ["제1조", "목적", "나법 시행령 제7조", "유사제도", "행정안전부"],
     ["제3조", "정의", "가법 제2조(제1항, 제2항)", "위임·인용", "행정안전부"],
     ["제3조", "정의", "「없는법」 제9조 ※미수록", "인용", "행정안전부"],
     ["제3조", "정의", "자치법규 2건 ('자치법규' 시트)", "자치법규", "2개 지자체"],
