@@ -33,6 +33,11 @@ class ParseSearchTest(unittest.TestCase):
         self.assertEqual(lawapi.body_params("ordin", items[0])["MST"], "1589887")
 
 
+    def test_eflaw_keys_include_effective_date(self):
+        item = {"법령ID": "011349", "법령일련번호": "291317", "시행일자": "20270421"}
+        self.assertEqual(lawapi.version_keys("eflaw", item), ("011349", "291317_20270421"))
+        self.assertEqual(lawapi.body_params("eflaw", item), {"target": "eflaw", "MST": "291317", "efYd": "20270421"})
+
     def test_auth_error_is_not_zero_results(self):
         xml = """<Response><result>사용자 정보 검증에 실패하였습니다.</result>
         <msg>IP주소 및 도메인주소를 등록해 주세요.</msg></Response>"""

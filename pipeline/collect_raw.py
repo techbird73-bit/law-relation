@@ -13,7 +13,7 @@ from pathlib import Path
 import lawapi
 from storage import make_storage
 
-SOURCES = {"law": "법령", "admrul": "행정규칙", "ordin": "자치법규", "delegated": "위임법령"}
+SOURCES = {"law": "법령", "admrul": "행정규칙", "ordin": "자치법규", "delegated": "위임법령", "eflaw": "시행예정 법령"}
 # 위임법령은 따로 목록이 없어 법령 목록을 그대로 쓴다.
 LIST_SOURCE = {"delegated": "law"}
 STATE_DIR = lawapi.PROJECT_ROOT / "data" / "state"
@@ -157,7 +157,7 @@ def collect_bodies(source, items, storage, fetch_body, workers=1, deadline=None,
 
 def main():
     ap = argparse.ArgumentParser(description="법제처 원본 수집기")
-    ap.add_argument("--sources", default="law,admrul,ordin", help="쉼표로 구분: law, admrul, ordin, delegated")
+    ap.add_argument("--sources", default="law,admrul,ordin", help="쉼표로 구분: law, admrul, ordin, delegated, eflaw(시행예정 법령)")
     ap.add_argument("--list-date", default="", help="이 날짜(YYYYMMDD)의 목록 스냅숏을 쓴다. 비우면 오늘")
     ap.add_argument("--phase", choices=["all", "list", "bodies"], default="all")
     ap.add_argument("--workers", type=int, default=1, help="동시 요청 수. 법제처 차단 위험이 있어 작게 유지")

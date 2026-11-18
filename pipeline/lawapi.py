@@ -11,7 +11,9 @@ BASE = "https://www.law.go.kr/DRF"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # 목록 응답에서 항목을 감싸는 태그. 자치법규 검색 결과도 <law>로 온다.
-ITEM_TAG = {"law": "law", "admrul": "admrul", "ordin": "law"}
+ITEM_TAG = {"law": "law", "admrul": "admrul", "ordin": "law", "eflaw": "law"}
+# 목록을 물을 때 대상별로 더 붙이는 값. eflaw는 nw=2로 시행예정 법령만 받는다
+SEARCH_EXTRA = {"eflaw": {"nw": 2}}
 
 
 class LawApiUnavailable(RuntimeError):
@@ -78,7 +80,7 @@ def parse_search(xml_text: str, target: str) -> tuple[int, list[dict]]:
 
 
 def search_page(target: str, page: int, oc: str, display: int = 100) -> tuple[int, list[dict]]:
-    xml_text = fetch("lawSearch.do", {"target": target, "display": display, "page": page}, oc)
+    xml_text = fetch("lawSearch.do", {"target": target, "display": display, "page": page, **SEARCH_EXTRA.get(target, {})}, oc)
     return parse_search(xml_text, target)
 
 
@@ -96,6 +98,9 @@ def version_keys(target: str, item: dict) -> tuple[str, str]:
         return pick(item, "법령ID"), pick(item, "법령일련번호", "MST")
     if target == "admrul":
         return pick(item, "행정규칙ID"), pick(item, "행정규칙일련번호")
+    if target == "eflaw":
+        # 한 버전(MST)이 시행일마다 다른 본문을 가질 수 있어 시행일자를 함께 붙인다
+        return pick(item, "법령ID"), f"{pick(item, '법령일련번호', 'MST')}_{pick(item, '시행일자')}"
     return pick(item, "자치법규ID"), pick(item, "자치법규일련번호", "MST")
 
 
@@ -107,6 +112,8 @@ def body_params(target: str, item: dict) -> dict:
         return {"target": "lsDelegated", "ID": pick(item, "법령ID")}
     if target == "admrul":
         return {"target": "admrul", "ID": pick(item, "행정규칙일련번호", "행정규칙ID")}
+    if target == "eflaw":
+        return {"target": "eflaw", "MST": pick(item, "법령일련번호", "MST"), "efYd": pick(item, "시행일자")}
     return {"target": "ordin", "MST": pick(item, "자치법규일련번호", "MST")}
 
 

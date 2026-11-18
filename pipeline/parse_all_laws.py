@@ -8,7 +8,7 @@ import lawapi
 import parse_law
 from storage import make_storage
 
-OUT = lawapi.PROJECT_ROOT / "data" / "parsed" / "law.jsonl.gz"
+PARSED = lawapi.PROJECT_ROOT / "data" / "parsed"
 
 
 def line_numbers_ok(article: dict) -> bool:
@@ -27,25 +27,27 @@ def main():
     ap = argparse.ArgumentParser(description="법령 원본 전체 파싱")
     ap.add_argument("--storage", choices=["auto", "local", "supabase"], default="local")
     ap.add_argument("--list-date", default="20261114", help="사용할 목록 스냅숏 날짜")
+    ap.add_argument("--source", choices=["law", "eflaw"], default="law", help="eflaw는 시행예정 법령(목록 nw=2)")
     args = ap.parse_args()
+    OUT = PARSED / f"{args.source}.jsonl.gz"
 
     storage = make_storage(args.storage)
-    items = json.loads(gzip.decompress(storage.get(f"list/law/{args.list_date}.json.gz")))
+    items = json.loads(gzip.decompress(storage.get(f"list/{args.source}/{args.list_date}.json.gz")))
     stats, kinds, issues = Counter(), Counter(), []
     hashes = Counter()
     OUT.parent.mkdir(parents=True, exist_ok=True)
 
     with gzip.open(OUT, "wt", encoding="utf-8") as out:
         for item in items:
-            sid, mst = lawapi.version_keys("law", item)
-            key = f"law/{sid}/{mst}.xml.gz"
+            sid, mst = lawapi.version_keys(args.source, item)
+            key = f"{args.source}/{sid}/{mst}.xml.gz"
             try:
                 parsed = parse_law.parse_law(gzip.decompress(storage.get(key)).decode("utf-8"))
             except Exception as e:
                 stats["파싱실패"] += 1
                 issues.append({"key": key, "문제": f"파싱 실패: {e}"})
                 continue
-            parsed["law"]["MST"] = mst
+            parsed["law"]["MST"] = mst  # eflaw는 "일련번호_시행일자"라 같은 버전의 시행일별 본문이 겹치지 않는다
             arts = parsed["articles"]
             stats["법령"] += 1
             stats["조문"] += len(arts)
@@ -70,7 +72,7 @@ def main():
     stats["서로다른내용"] = len(hashes)
     stats["여러곳에같은내용"] = sum(1 for n in hashes.values() if n > 1)
     report = {"집계": dict(stats), "법종구분": dict(kinds.most_common()), "이상사례": issues}
-    (OUT.parent / "law_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    (OUT.parent / f"{args.source}_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({"집계": dict(stats), "이상사례수": len(issues)}, ensure_ascii=False, indent=1))
     for i in issues[:10]:
         print(" -", i)
