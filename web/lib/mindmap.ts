@@ -28,7 +28,19 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   on["하"] = false; // 필요도 '하'(약한 유사 관계)는 처음에 숨기고 필요할 때 켠다
   // 체계 안 조문끼리의 관계는 양쪽 관점(인용↔피인용 등)으로 두 번 들어 있으므로 숫자를 셀 때는 한 번만 센다
   const mirrored = (e: Graph["edges"][number]) => !!e.to && e.to !== e.from && !!D.articles[e.to];
-  const edgeCount = (es: Graph["edges"]) => Math.round(es.reduce((s, e) => s + (mirrored(e) ? 0.5 : 1), 0));
+  type Edge = Graph["edges"][number];
+  // 관계 단위로 묶는다: 짝이 있는 엣지는 (두 조문, 종류 묶음)마다 모아 절반(올림)만 센다. [대표 엣지, 관계 수] 목록
+  function relUnits(es: Graph["edges"]): [Edge, number][] {
+    const units: [Edge, number][] = [], pairs = new Map<string, [Edge, number]>();
+    es.forEach((e) => {
+      if (!mirrored(e)) { units.push([e, 1]); return; }
+      const k = [e.from, e.to].sort().join("|") + "|" + KIND_GROUP[e.kind];
+      const u = pairs.get(k);
+      if (u) u[1]++; else { const nu: [Edge, number] = [e, 1]; pairs.set(k, nu); units.push(nu); }
+    });
+    return units.map(([e, n]) => [e, mirrored(e) ? Math.ceil(n / 2) : n]);
+  }
+  const edgeCount = (es: Graph["edges"]) => relUnits(es).reduce((s, [, n]) => s + n, 0);
 
   const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
   const lawName = (id: number) => (LAWS[id] || {}).name || "";
@@ -180,7 +192,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const kord = (k: string) => KINDS.findIndex((x) => x[0] === k);
   // 관계 → 가지. dep(기대는 쪽)은 왼쪽, aff(영향받는 쪽)와 none(방향 없음)은 오른쪽(none은 aff 아래)
   const sideOf = (k: string) => (/피인용|^위임$|^특례$|차용됨/.test(k) ? "aff" : /유사|동반/.test(k) ? "none" : "dep");
-  const HUBS: [string, number, string][] = [["dep", -1, "◀ 기대는 조문(인용·상위 위임)"], ["aff", 1, "영향받는 조문(피인용·위임) ▶"], ["none", 1, "유사·동반개정 ▶"]];
+  const HUBS: [string, number, string][] = [["dep", -1, "◀ 기대는 조문(인용·상위 위임)"], ["own", -1, "◀ 같은 체계 안"], ["aff", 1, "영향받는 조문(피인용·위임) ▶"], ["none", 1, "유사·동반개정 ▶"]];
   const measure = document.createElement("canvas").getContext("2d")!;
   function textW(s: string, base: string) {
     const size = base === "center" ? 13 : 12, weight = base === "center" || base === "hub" ? 700 : base === "auth" ? 600 : 400;
@@ -319,10 +331,11 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     return br;
   }
 
+  let innerByLaw: Record<number, number> = {}; // 개요 '같은 체계 안' 가지: 법령 id → 그 법령 조문에서 나간 같은 체계 안 관계 수
   function overview(keep?: any) {
     current = null; setHash(""); shown = null; selRef = null;
     const per: Record<string, Record<number, number>> = { dep: {}, aff: {}, none: {} }, perLaw: Record<number, number> = {};
-    // 다른 법령으로 가지 않는 관계(같은 체계 조문·자기 법령 전체·대상 미상)는 개요에 그리지 않고 수만 따로 알린다
+    // 다른 법령으로 가지 않는 관계(같은 체계 조문·자기 법령 전체·대상 미상)는 '같은 체계 안' 가지에 쓰는 법령별로 모은다
     const inner: Graph["edges"] = [];
     visibleEdges().forEach((e) => {
       const ol: number | null = !e.to ? null : D.others[e.to] ? D.others[e.to].law : e.to.startsWith("l:") ? +e.to.slice(2) : null;
@@ -346,13 +359,17 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         else branches[s].push(ordinBranch(s, [[label, { rel: byKind[k], bk: k }]]));
       });
     }
+    innerByLaw = {};
+    relUnits(inner).forEach(([e, n]) => {
+      const lid = D.articles[e.from] ? D.articles[e.from].law : OWN[0].id;
+      innerByLaw[lid] = (innerByLaw[lid] || 0) + n;
+    });
+    branches.own = groupTree(Object.keys(innerByLaw).map((l) => ({ law: +l })),
+      (lid) => `${lawName(lid)} · ${innerByLaw[lid].toLocaleString()}`, "own", (lid) => innerByLaw[lid]);
     const r = makeRoot(`${D.system} 체계`, branches);
     prepareFold("", r, true);
     draw(layoutTree(r), keep);
-    // 개요는 다른 법령과의 관계만 그린다. 그리지 않은 관계 수를 따로 알려 가지 숫자의 합이 탭 숫자와 맞게 한다
-    const innerN = edgeCount(inner);
-    $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용) · 숫자 = 관계 수" +
-      (innerN ? ` · 같은 체계 안 관계 ${innerN.toLocaleString()}개는 조문을 고르면 보여요` : "") + " · 소관기관을 누르면 펼치고 접어요";
+    $("crumb").textContent = "법령 단위 개요 · 왼쪽 기대는 조문(인용), 오른쪽 영향받는 조문(피인용) · 숫자 = 관계 수(가지 숫자의 합 = 전체 탭) · 소관기관을 누르면 펼치고 접어요";
     showOverviewDetail(perLaw);
     drawList(search.value.trim());
   }
@@ -433,6 +450,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         if (nid.startsWith("L:")) return selectLaw(ev.target.data("law"));
         return;
       }
+      if (nid.startsWith("L:own:")) return showInner(ev.target.data("law"));
       if (ref && D.articles[ref] && ref !== current) return go(ref);
       if (ref && D.others[ref]) return showOther(ref);
       if (ref && ref.startsWith("l:")) return showLaw(+ref.slice(2));
@@ -603,6 +621,11 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     detail.innerHTML = `<h3>${esc(lawName(lid))}</h3><div class="law">${esc((LAWS[lid] || {}).authority || "")}</div>
       ${href ? `<p><a class="btn" href="${esc(href)}">이 법령 관계도 보기 →</a></p>` : ""}
       <p class="hint">${esc(D.system)} 체계와 이어진 관계 ${rels.length}개</p>${rels.slice(0, 60).map((e) => relLine(e, e.to!)).join("")}`;
+  }
+  function showInner(lid: number) {
+    detail.innerHTML = `<h3>${esc(lawName(lid))}</h3><div class="law">${esc((LAWS[lid] || {}).authority || "")}</div>
+      <p class="hint">같은 체계(법률·시행령·시행규칙) 안 다른 조문과의 관계 ${(innerByLaw[lid] || 0).toLocaleString()}개입니다.
+      왼쪽 목록에서 조문을 고르면 어느 조문과 어떻게 이어졌는지 볼 수 있습니다.</p>`;
   }
   function showOverviewDetail(perLaw: Record<number, number>) {
     const top = Object.entries(perLaw).sort((a, b) => b[1] - a[1]).slice(0, 12);
