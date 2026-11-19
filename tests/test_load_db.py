@@ -34,6 +34,10 @@ class LoadDbTest(unittest.TestCase):
         self.assertEqual((row["status"], row["short_name"]), ("현행", None))
         self.assertEqual(row["raw_path"], "law/001656/280000.xml.gz")
 
+    def test_eflaw_row_is_pending(self):
+        row = load_db.law_row("eflaw", {**PARSED, "law": {**PARSED["law"], "MST": "280000_20261215"}}, "시행예정")
+        self.assertEqual((row["status"], row["mst"], row["raw_path"]), ("시행예정", "280000_20261215", "eflaw/001656/280000_20261215.xml.gz"))
+
     def test_old_admrul_version_is_history(self):
         old = {**PARSED, "law": {**PARSED["law"], "현행여부": "N"}}
         self.assertEqual(load_db.law_row("admrul", old)["status"], "연혁")

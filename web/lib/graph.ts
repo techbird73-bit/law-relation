@@ -15,9 +15,12 @@ export type Edge = {
 // org_refs[i]: org_names[i] 지자체의 이어진 조례 조문 하나 [법령id, 조문키, 이름](화면에서 본문을 연다)
 export type OrgRef = [number, string, string] | null;
 export type Bundle = { from: string; kind: string; count: number; orgs: number; examples: string[]; org_names: string[]; org_refs?: OrgRef[] };
+// 시행예정 내용: eff 시행일(YYYY-MM-DD), deleted 그날 삭제, cut 미리보기로 잘림. PendingNew는 그날 새로 생기는 조문
+export type Pending = { eff: string; text: string; cut?: boolean; deleted?: boolean };
+export type PendingNew = Pending & { law: number; key: string; label: string; title: string };
 export type Graph = {
   system: string; cut_marked?: boolean; laws: Law[]; articles: Record<string, Art>; others: Record<string, Art>;
-  edges: Edge[]; ordin_bundles: Bundle[];
+  edges: Edge[]; ordin_bundles: Bundle[]; pending?: Record<string, Pending[]>; pending_new?: PendingNew[];
 };
 
 const REL_SQL = (incoming: boolean) => {
@@ -36,6 +39,18 @@ left join articles oa on oa.id = r.${other}
 left join laws ol on ol.id = ${otherLaw}
 where a.law_id = any($1)`;
 };
+
+const SNIP_PENDING = 1500;
+// 같은 법령(법령ID)의 시행예정본 조문 중 현행과 내용 지문값이 다른 것(pipeline/export_graph.py의 PENDING_SQL과 같다)
+const PENDING_SQL = `
+select h.id::float8 as law, p.effective_at::text as eff, e.article_key as key, e.jo_no as jo, e.jo_branch as branch, e.title,
+       left(e.content, ${SNIP_PENDING}) as text, length(e.content) > ${SNIP_PENDING} as cut, e.is_deleted as deleted
+from laws h
+join laws p on p.source = 'law' and p.status = '시행예정' and p.source_id = h.source_id
+join articles e on e.law_id = p.id and not e.is_addendum and e.article_key not like 'tbl:%'
+left join articles c on c.law_id = h.id and c.article_key = e.article_key and not c.is_addendum
+where h.id = any($1) and c.content_hash is distinct from e.content_hash and not (coalesce(c.is_deleted, true) and e.is_deleted)
+order by p.effective_at, e.article_key`;
 
 type Row = {
   mine: number; type: string; scope: string | null; necessity: string | null; method: string; note: string | null;
@@ -119,5 +134,15 @@ export async function buildGraph(name: string): Promise<Graph | null> {
   });
   const articles: Record<string, Art> = {};
   arts.forEach((v, k) => { articles[`a:${k}`] = v; });
-  return { system: baseName(name), cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles };
+  // 시행예정: 현행 조문이 바뀌거나 없어지면 그 조문에, 새로 생기는 조문은 따로 둔다
+  const pending: Record<string, Pending[]> = {};
+  const pending_new: PendingNew[] = [];
+  const pRows = await q<{ law: number; eff: string; key: string; jo: number | null; branch: number | null; title: string | null;
+    text: string | null; cut: boolean; deleted: boolean }>(PENDING_SQL, [lawIds]);
+  for (const r of pRows) {
+    const item: Pending = { eff: r.eff, text: r.text ?? "", ...(r.cut ? { cut: true } : {}), ...(r.deleted ? { deleted: true } : {}) };
+    if (arts.has(`${r.law}:${r.key}`)) (pending[`a:${r.law}:${r.key}`] ??= []).push(item);
+    else if (!r.deleted) pending_new.push({ law: r.law, key: r.key, label: joLabel(r.jo, r.branch, r.key), title: r.title ?? "", ...item });
+  }
+  return { system: baseName(name), cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles, pending, pending_new };
 }

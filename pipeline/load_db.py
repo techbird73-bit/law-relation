@@ -32,7 +32,7 @@ def skeleton(structure: list[dict]) -> list[dict]:
     return strip(structure)
 
 
-def law_row(source: str, parsed: dict) -> dict:
+def law_row(source: str, parsed: dict, status: str | None = None) -> dict:
     law = parsed["law"]
     effective = to_date(law["시행일자"])
     return {
@@ -42,7 +42,7 @@ def law_row(source: str, parsed: dict) -> dict:
         # 행정규칙 목록에는 연혁(옛 버전)도 섞여 있어 현행여부=N이면 연혁으로 둔다.
         # 현행 목록에서 온 판은 시행일자가 오늘 뒤여도 현행이다. 단계 시행 법령(건축법 등)은 본문 시행일자에
         # 늦은 날짜가 적혀 있어, 날짜로 '시행예정'을 붙였더니 1,209개가 웹에서 빠졌다(2026-11-19)
-        "status": "연혁" if law.get("현행여부") == "N" else "현행",
+        "status": status or ("연혁" if law.get("현행여부") == "N" else "현행"),
         "raw_path": f"{source}/{law['법령ID']}/{law['MST']}.xml.gz",
     }
 
@@ -73,6 +73,9 @@ def apply_schema(conn) -> bool:
 
 
 def load(conn, source: str, path: Path, batch: int = 300) -> dict:
+    # 시행예정 법령(eflaw)은 source='law', status='시행예정'으로 넣는다. mst가 'MST_시행일자'라 현행본과 겹치지 않고,
+    # 관계 계산은 파싱 파일(law·admrul·ordin)만 읽으므로 시행예정본은 관계에 들어가지 않는다
+    status = "시행예정" if source == "eflaw" else None
     lines = gzip.open(path, "rt", encoding="utf-8").read().splitlines()
     docs = [json.loads(l) for l in lines]
     stats = {"법령": 0, "조문": 0, "부칙": 0}
@@ -83,8 +86,9 @@ def load(conn, source: str, path: Path, batch: int = 300) -> dict:
               "on conflict (source, mst) do update set " +
               ", ".join(f"{c} = excluded.{c}" for c in cols[3:]) + ", fetched_at = now()")
     with conn.cursor() as cur:
-        cur.executemany(upsert, [law_row(source, d) for d in docs])
-        ids = dict(cur.execute("select mst, id from laws where source = %s", (source,)).fetchall())
+        rows = [law_row(source, d, status) | ({"source": "law"} if status else {}) for d in docs]
+        cur.executemany(upsert, rows)
+        ids = dict(cur.execute("select mst, id from laws where source = %s", (rows[0]["source"],)).fetchall())
     conn.commit()
 
     for i in range(0, len(docs), batch):
@@ -107,7 +111,7 @@ def load(conn, source: str, path: Path, batch: int = 300) -> dict:
 def main():
     import psycopg
     ap = argparse.ArgumentParser(description="파싱 결과 DB 적재")
-    ap.add_argument("--source", default="law", choices=["law", "admrul", "ordin"])
+    ap.add_argument("--source", default="law", choices=["law", "admrul", "ordin", "eflaw"])
     ap.add_argument("--file", help="파싱 결과 파일 이름 (기본: {source}.jsonl.gz, 개발 세트는 admrul_dev.jsonl.gz)")
     args = ap.parse_args()
     with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
@@ -117,7 +121,8 @@ def main():
         print("적재:", json.dumps(stats, ensure_ascii=False))
         db = conn.execute(
             "select count(*) filter (where not is_addendum), count(*) filter (where is_addendum) "
-            "from articles a join laws l on l.id = a.law_id where l.source = %s", (args.source,)).fetchone()
+            "from articles a join laws l on l.id = a.law_id where l.source = %s and l.status = %s",
+            ("law" if args.source == "eflaw" else args.source, "시행예정" if args.source == "eflaw" else "현행")).fetchone()
         print(f"DB 확인: 조문 {db[0]}개, 부칙 {db[1]}개")
 
 

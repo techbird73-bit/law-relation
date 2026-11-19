@@ -1,6 +1,6 @@
 // 첫 화면: LawWeave 표어와 검색. 법령 이름·약칭으로 찾아 체계(법률·시행령·시행규칙) 관계도로 들어간다
 import Link from "next/link";
-import { authorities, searchSystems } from "@/lib/search";
+import { authorities, searchPending, searchSystems } from "@/lib/search";
 import { isSort } from "@/lib/searchSort";
 import { LogoMark, Wordmark } from "./Logo";
 import SearchOptions from "./SearchOptions";
@@ -40,7 +40,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const sort = isSort(sortParam) ? sortParam : "rel";
   const org = one(sp.org);
   const n = Math.max(PAGE, Math.floor(Number(one(sp.n)) / PAGE) * PAGE || PAGE);
-  const [all, orgs] = q ? await Promise.all([searchSystems(q, sort, org), authorities()]) : [[], []];
+  const [all, orgs, pending] = q ? await Promise.all([searchSystems(q, sort, org), authorities(), searchPending(q)]) : [[], [], []];
   const hits = all.slice(0, n);
   const more = new URLSearchParams({ q, ...(sort !== "rel" && { sort }), ...(org && { org }), n: String(n + PAGE) });
   return (
@@ -99,6 +99,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           <p className="more">
             <Link href={`/?${more}`} scroll={false} className="btn">더 보기 ({(all.length - hits.length).toLocaleString()}개 남음)</Link>
           </p>
+        )}
+        {pending.length > 0 && (
+          <section className="pend-laws">
+            <h3><span className="pend">시행예정</span>아직 시행 전인 새 법령 {pending.length.toLocaleString()}개</h3>
+            <p className="hint">공포됐지만 시행 전이라 관계도는 아직 없습니다. 시행되면 관계도에 들어갑니다.</p>
+            <ul>
+              {pending.map((p) => (
+                <li key={p.name}><b>{p.name}</b> <span className="sub">{p.authority}{p.authority && " · "}
+                  {p.effective.startsWith("9999") ? "시행일 미정" : `시행 ${p.effective}`}</span></li>
+              ))}
+            </ul>
+          </section>
         )}
         <h2 className="sec-title">무엇을 이어 주나요</h2>
         <ul className="kinds">

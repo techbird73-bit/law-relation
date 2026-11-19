@@ -25,6 +25,32 @@ COLS = ("mine", "type", "scope", "granularity", "necessity", "method", "note", "
         "o_id", "o_key", "o_jo", "o_branch", "o_title", "o_text", "o_cut", "o_law", "o_name", "o_source", "o_authority", "o_kind")
 
 
+SNIP_PENDING = 1500  # 시행예정 본문 미리보기 글자 수
+# 같은 법령(법령ID)의 시행예정본 조문 중 현행과 내용 지문값이 다른 것. 둘 다 삭제인 조문은 뺀다. web/lib/graph.ts의 PENDING_SQL과 같다
+PENDING_SQL = """
+select h.id, p.effective_at::text, e.article_key, e.jo_no, e.jo_branch, e.title, left(e.content, %(snip)s),
+       length(e.content) > %(snip)s, e.is_deleted
+from laws h
+join laws p on p.source = 'law' and p.status = '시행예정' and p.source_id = h.source_id
+join articles e on e.law_id = p.id and not e.is_addendum and e.article_key not like 'tbl:%%'
+left join articles c on c.law_id = h.id and c.article_key = e.article_key and not c.is_addendum
+where h.id = any(%(ids)s) and c.content_hash is distinct from e.content_hash and not (coalesce(c.is_deleted, true) and e.is_deleted)
+order by p.effective_at, e.article_key
+"""
+
+
+def pending_changes(conn, law_ids, arts) -> tuple[dict, list]:
+    """시행예정 내용. 현행 조문이 바뀌거나 없어지면 그 조문에(pending), 새로 생기는 조문은 따로(pending_new) 둔다."""
+    pending, new = defaultdict(list), []
+    for law_id, eff, key, jo, br, title, text, cut, deleted in conn.execute(PENDING_SQL, {"snip": SNIP_PENDING, "ids": law_ids}).fetchall():
+        item = {"eff": eff, "text": text or "", **({"cut": True} if cut else {}), **({"deleted": True} if deleted else {})}
+        if (law_id, key) in arts:
+            pending[f"a:{law_id}:{key}"].append(item)
+        elif not deleted:
+            new.append({"law": law_id, "key": key, "label": label(key, jo, br), "title": title or "", **item})
+    return dict(pending), new
+
+
 def label(key, jo, branch) -> str:
     return jo_label(jo, branch or 0, key or "", False)
 
@@ -101,9 +127,10 @@ def build(conn, name: str) -> dict:
     bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "orgs": len(b["orgs"]),
                 "examples": b["examples"], "org_names": sorted(b["orgs"], key=str)[:40],
                 "org_refs": [b["orgs"][o] for o in sorted(b["orgs"], key=str)[:40]]} for (own, kind), b in ordin.items()]
+    pending, pending_new = pending_changes(conn, law_ids, arts)
     return {"system": name, "cut_marked": True, "laws": list(laws.values()),
             "articles": {f"a:{k[0]}:{k[1]}": v for k, v in arts.items()}, "others": others,
-            "edges": edges, "ordin_bundles": bundles}
+            "edges": edges, "ordin_bundles": bundles, "pending": pending, "pending_new": pending_new}
 
 
 TEMPLATE = lawapi.PROJECT_ROOT / "web" / "prototype" / "relation-graph.html"

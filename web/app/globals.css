@@ -3,7 +3,7 @@
   --bg: #f4f6f9; --panel: #ffffff; --line: #d7dde6; --ink: #18222f; --muted: #5b6878; --accent: #1f4e8c;
   --accent-soft: #e3ecf8; --own: #1f4e8c; --other: #8a97a8; --ordin: #c9902a; --whole: #6d5aa8;
   --e-cite: #3a76c4; --e-internal: #9aa6b4; --e-deleg: #2f8a5b; --e-special: #d0662a; --e-similar: #8e44ad; --e-coamend: #b03a48; --e-concept: #0f8a8a;
-  --xl: #1d7a46; --xl-hover: #15623a; --xl-ink: #ffffff; /* 엑셀 내려받기 버튼(엑셀을 떠올리는 초록) */
+  --xl: #1d7a46; --xl-hover: #15623a; --xl-ink: #ffffff; --pend-bg: #fde7c8; --pend-ink: #9a4a00; /* 엑셀 내려받기 버튼(엑셀을 떠올리는 초록) */
   --font-text: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-head: "IBM Plex Sans KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
 }
@@ -11,13 +11,13 @@
   --bg: #11161d; --panel: #18202a; --line: #2b3644; --ink: #e4e9f0; --muted: #94a2b4; --accent: #7fb0f0;
   --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
   --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783; --e-concept: #4cc7c7;
-  --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12;
+  --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12; --pend-bg: #4a3313; --pend-ink: #ffc178;
   color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #11161d; --panel: #18202a; --line: #2b3644; --ink: #e4e9f0; --muted: #94a2b4; --accent: #7fb0f0;
   --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
   --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783; --e-concept: #4cc7c7;
-  --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12;
+  --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12; --pend-bg: #4a3313; --pend-ink: #ffc178;
   color-scheme: dark }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -204,6 +204,19 @@ mark.hl { background: none; color: #0b57d0; font-weight: 700; }
 :root[data-theme="dark"] mark.hl { color: #8ab4ff; }
 .hl-legend { margin: 8px 0 0; font-size: .75rem; color: var(--muted); }
 /* 상세 3단: 기준 조문 · 선택한 조문 · 사유 */
+/* 검색 결과 아래 시행예정 새 법령 안내 */
+.pend-laws { border: 1px solid var(--line); border-left: 3px solid var(--pend-ink); border-radius: 8px; padding: 10px 14px; margin: 14px 0; }
+.pend-laws h3 { margin: 0 0 4px; font-size: 1rem; }
+.pend-laws ul { margin: 6px 0 0; padding-left: 18px; }
+.pend-laws li { margin: 3px 0; }
+/* 시행예정: 목록 꼬리표, 상세의 비교 상자(바뀌는 줄은 주황 바탕) */
+.pend { display: inline-block; font-size: .68rem; font-weight: 700; line-height: 1.5; padding: 0 5px; margin-right: 5px; border-radius: 4px;
+  background: var(--pend-bg); color: var(--pend-ink); vertical-align: 1px; }
+.art[aria-current="true"] .pend { background: var(--panel); }
+.pend-new span:first-child { font-weight: 600; }
+.pend-head { margin: 10px 0 2px; font-size: .85rem; }
+#detail .pend-text { border-left: 3px solid var(--pend-ink); }
+mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .dsec { border-top: 1px solid var(--line); padding: 8px 0 4px; }
 .dsec:first-of-type { border-top: 0; }
 .dsec h4 { margin: 4px 0 2px; font-family: var(--font-head); font-size: .72rem; letter-spacing: .04em; color: var(--panel);

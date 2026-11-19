@@ -1,7 +1,7 @@
 // 관계도 마인드맵을 그리는 브라우저 코드(web/prototype/relation-graph.html의 스크립트를 옮긴 것). 가운데 → 피인용·인용 가지 → 소관기관 → 법령 → 조문
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import cytoscape from "cytoscape";
-import type { Graph } from "./graph";
+import type { Graph, Pending } from "./graph";
 import { baseName } from "./labels";
 import { kindNo } from "./cardRows";
 import { TAB_HELP } from "./tabHelp";
@@ -153,6 +153,10 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   }
 
   // 조문 목록
+  // 시행예정: 바뀌거나 없어질 현행 조문(PEND)과 새로 생길 조문(PNEW). 예전 캐시에는 없을 수 있다
+  const PEND = D.pending ?? {}, PNEW = D.pending_new ?? [];
+  const pendDate = (eff: string) => (eff.startsWith("9999") ? "시행일 미정" : eff.split("-").map(Number).join(". ") + ". 시행");
+  const pendWhen = (p: Pending) => pendDate(p.eff) + (p.deleted ? "(삭제)" : "");
   const list = $("list");
   const search = $("search") as HTMLInputElement;
   const nospace = (t: string) => t.replace(/\s+/g, "");
@@ -167,12 +171,21 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       const items = Object.entries(D.articles).filter(([, a]) => a.law === law.id && (!nq || nospace(a.label + a.title).includes(nq)));
       if (!items.length) return;
       const h = document.createElement("div"); h.className = "law-head"; h.textContent = law.name; list.appendChild(h);
+      const fresh = PNEW.filter((p) => p.law === law.id);
+      if (fresh.length && !nq) { // 시행예정본에서 새로 생기는 조문은 관계가 없어 목록 맨 위 버튼 하나로 모아 보여 준다
+        const nb = document.createElement("button");
+        nb.className = "art pend-new"; nb.type = "button";
+        nb.innerHTML = `<span><span class="pend">시행예정</span>새로 생기는 조문</span><span class="n">${fresh.length.toLocaleString()}</span>`;
+        nb.addEventListener("click", () => showPendingNew(law.id));
+        list.appendChild(nb);
+      }
       items.forEach(([id, a]) => {
         const b = document.createElement("button");
         b.className = "art"; b.type = "button"; b.dataset.id = id;
         b.title = `${a.label} ${a.title}`.trim(); // 제목이 길어 잘려도 마우스를 올리면 전부 보인다
         b.setAttribute("aria-current", String(id === current));
-        b.innerHTML = `<span>${esc(a.label)} ${esc(a.title)}</span><span class="n">${(degree[id] || 0).toLocaleString()}</span>`;
+        const pend = PEND[id] ? `<span class="pend" title="${esc(PEND[id].map(pendWhen).join(", "))}">시행예정</span>` : "";
+        b.innerHTML = `<span>${pend}${esc(a.label)} ${esc(a.title)}</span><span class="n">${(degree[id] || 0).toLocaleString()}</span>`;
         b.addEventListener("click", () => go(id));
         list.appendChild(b);
       });
@@ -510,6 +523,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         if (!j || typeof j.text !== "string") return;
         fullText.set(k, j.text);
         detail.querySelectorAll(`.text[data-k="${CSS.escape(k)}"]`).forEach((box) => { box.innerHTML = highlight(j.text, terms); });
+        // 현행 전문이 오면 시행예정 비교도 전문 기준으로 다시 그린다
+        detail.querySelectorAll(`.pend-wrap[data-k="${CSS.escape(k)}"]`).forEach((box) => { box.innerHTML = pendingInner(`a:${k}`); });
       }).catch(() => {});
     }
     return html;
@@ -520,13 +535,37 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   // 조문 중심 화면의 상세는 3단: 기준 조문(왼쪽 목록에서 고른 조문) · 선택한 조문(그래프에서 누른 마디) · 사유(2026-11-17 사용자 요청)
   let selRef: string | null = null, shown: { id: string; rels: any[]; bundles: any[] } | null = null;
   const bundleLine = (b: any) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b> (${esc(b.kind)})<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`;
+  // 시행예정 비교: 현행 본문에 없는 줄을 표시한다. 현행 전문을 아직 못 받았으면 미리보기 기준이라 더 많이 표시될 수 있다
+  function pendingText(p: Pending, now: string) {
+    const have = new Set(now.split("\n").map((l) => l.trim()));
+    const body = p.text.split("\n").map((l) => (have.has(l.trim()) ? esc(l) : `<mark class="chg">${esc(l)}</mark>`)).join("\n");
+    return `<div class="text pend-text">${body}${p.cut ? '<span class="more"> … (앞 1,500자만 보입니다)</span>' : ""}</div>`;
+  }
+  function pendingBox(id: string) {
+    if (!PEND[id]) return "";
+    const a = D.articles[id];
+    return `<div class="pend-wrap" data-k="${esc(`${a.law}:${a.key}`)}">${pendingInner(id)}</div>`;
+  }
+  function pendingInner(id: string) {
+    const ps = PEND[id], a = D.articles[id], now = fullText.get(`${a.law}:${a.key}`) ?? a.text;
+    return ps.map((p) => `<div class="pend-head"><span class="pend">시행예정</span>${esc(pendWhen(p))}${p.deleted ? " — 이 조문이 삭제됩니다" : ""}</div>` +
+      (p.deleted ? "" : pendingText(p, now))).join("") +
+      `<p class="hint">시행예정 본문에서 <mark class="chg">바뀌는 줄</mark>을 표시했습니다. 관계도는 현행 기준입니다.</p>`;
+  }
+  function showPendingNew(lid: number) {
+    const ps = PNEW.filter((p) => p.law === lid);
+    detail.innerHTML = `<h3>${esc(lawName(lid))}</h3><div class="law">시행예정 · 새로 생기는 조문 ${ps.length.toLocaleString()}개</div>
+      <p class="hint">아직 시행 전이라 관계도에는 없습니다.</p>` +
+      ps.map((p) => `<div class="pend-head"><span class="pend">시행예정</span><b>${esc(p.label)} ${esc(p.title)}</b> · ${esc(pendDate(p.eff))}</div>
+        <div class="text pend-text">${esc(p.text)}${p.cut ? '<span class="more"> … (앞 1,500자만 보입니다)</span>' : ""}</div>`).join("");
+  }
   function showArticle(id: string, rels: any[], bundles: any[]) {
     const a = D.articles[id];
     if (shown?.id !== id) selRef = null;
     shown = { id, rels, bundles };
     detail.innerHTML = `${LEGEND}
       <section class="dsec dsec-base"><h4>기준 조문</h4><h3>${esc(a.label)} ${esc(a.title)}</h3><div class="law">${esc(lawName(a.law))}</div>
-        ${textBox(a, 700, termsOf(rels))}</section>
+        ${textBox(a, 700, termsOf(rels))}${pendingBox(id)}</section>
       <section class="dsec dsec-sel" id="d-sel"></section>
       <section class="dsec dsec-why" id="d-why"></section>`;
     if (selRef && selRef.startsWith("b:")) selectOrdin(selRef.slice(2));
