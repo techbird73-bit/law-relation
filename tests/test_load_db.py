@@ -1,4 +1,4 @@
-# DB 적재용 행 변환(날짜, 구조 골격, 부칙 열쇠 중복 처리, 시행예정 판정)을 검증하는 테스트
+# DB 적재용 행 변환(날짜, 구조 골격, 부칙 열쇠 중복 처리, 현행·연혁 판정)을 검증하는 테스트
 import sys
 import unittest
 from datetime import date
@@ -29,14 +29,14 @@ class LoadDbTest(unittest.TestCase):
         self.assertIsNone(load_db.to_date("00000000"))
 
     def test_law_row_status(self):
-        self.assertEqual(load_db.law_row("law", PARSED, date(2026, 11, 15))["status"], "시행예정")
-        row = load_db.law_row("law", PARSED, date(2026, 12, 15))
+        # 시행일자(2026-12-15)가 오늘 뒤여도 현행 목록에서 온 판은 현행이다(단계 시행 법령)
+        row = load_db.law_row("law", PARSED)
         self.assertEqual((row["status"], row["short_name"]), ("현행", None))
         self.assertEqual(row["raw_path"], "law/001656/280000.xml.gz")
 
     def test_old_admrul_version_is_history(self):
         old = {**PARSED, "law": {**PARSED["law"], "현행여부": "N"}}
-        self.assertEqual(load_db.law_row("admrul", old, date(2026, 11, 15))["status"], "연혁")
+        self.assertEqual(load_db.law_row("admrul", old)["status"], "연혁")
 
     def test_skeleton_drops_text_keeps_line_numbers(self):
         sk = load_db.skeleton(PARSED["articles"][0]["구조"])

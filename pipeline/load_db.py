@@ -32,7 +32,7 @@ def skeleton(structure: list[dict]) -> list[dict]:
     return strip(structure)
 
 
-def law_row(source: str, parsed: dict, today: date) -> dict:
+def law_row(source: str, parsed: dict) -> dict:
     law = parsed["law"]
     effective = to_date(law["시행일자"])
     return {
@@ -40,7 +40,9 @@ def law_row(source: str, parsed: dict, today: date) -> dict:
         "short_name": law["약칭"] or None, "kind": law["법종구분"] or None, "authority": law["소관부처"] or None,
         "promulgated_at": to_date(law["공포일자"]), "effective_at": effective,
         # 행정규칙 목록에는 연혁(옛 버전)도 섞여 있어 현행여부=N이면 연혁으로 둔다.
-        "status": "연혁" if law.get("현행여부") == "N" else "시행예정" if effective and effective > today else "현행",
+        # 현행 목록에서 온 판은 시행일자가 오늘 뒤여도 현행이다. 단계 시행 법령(건축법 등)은 본문 시행일자에
+        # 늦은 날짜가 적혀 있어, 날짜로 '시행예정'을 붙였더니 1,209개가 웹에서 빠졌다(2026-11-19)
+        "status": "연혁" if law.get("현행여부") == "N" else "현행",
         "raw_path": f"{source}/{law['법령ID']}/{law['MST']}.xml.gz",
     }
 
@@ -71,7 +73,6 @@ def apply_schema(conn) -> bool:
 
 
 def load(conn, source: str, path: Path, batch: int = 300) -> dict:
-    today = date.today()
     lines = gzip.open(path, "rt", encoding="utf-8").read().splitlines()
     docs = [json.loads(l) for l in lines]
     stats = {"법령": 0, "조문": 0, "부칙": 0}
@@ -82,7 +83,7 @@ def load(conn, source: str, path: Path, batch: int = 300) -> dict:
               "on conflict (source, mst) do update set " +
               ", ".join(f"{c} = excluded.{c}" for c in cols[3:]) + ", fetched_at = now()")
     with conn.cursor() as cur:
-        cur.executemany(upsert, [law_row(source, d, today) for d in docs])
+        cur.executemany(upsert, [law_row(source, d) for d in docs])
         ids = dict(cur.execute("select mst, id from laws where source = %s", (source,)).fetchall())
     conn.commit()
 
