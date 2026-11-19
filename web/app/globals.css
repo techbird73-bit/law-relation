@@ -230,6 +230,16 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .rel b { font-weight: 600; }
 .tag { display: inline-block; font-size: .72rem; padding: 0 6px; border-radius: 4px; color: var(--panel); margin-right: 6px; }
 .evi { color: var(--muted); font-size: .78rem; margin-top: 2px; }
+/* 사유 칸(2026-11-20): 방향 문장, 근거 문장 전체, AI 근거 구분 */
+.rel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; }
+.rel .nec { margin-left: 8px; font-size: .72rem; padding: 0 6px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.rel .dir { font-size: .8rem; color: var(--ink); margin: 3px 0 2px; line-height: 1.5; }
+.rel .dir .side { font-weight: 700; margin-right: 6px; color: var(--muted); }
+.rel .sub { font-size: .76rem; color: var(--muted); margin-top: 2px; }
+.rel .evi, .rel .why-ai { font-size: .82rem; line-height: 1.65; color: var(--ink); background: var(--bg); border-radius: 6px;
+  padding: 6px 9px; margin-top: 5px; white-space: pre-wrap; border-left: 3px solid var(--line); }
+.rel .why-ai { border-left-color: var(--e-similar); }
+.rel .lbl { display: block; font-size: .7rem; font-weight: 700; color: var(--muted); letter-spacing: .03em; margin-bottom: 1px; }
 .orgs { font-size: .85rem; line-height: 1.6; margin: 6px 0; }
 /* 지자체 이름 버튼: 누르면 그 조례 본문 */
 .orgs .org { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

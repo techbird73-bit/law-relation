@@ -124,7 +124,7 @@ export async function buildGraph(name: string): Promise<Graph | null> {
         authority: r.o_authority ?? "", kind: r.o_kind ?? "" });
     }
     edges.push({ from, to: target, kind, necessity: r.necessity, method: r.method, note: r.note, text: r.dst_text,
-      evidence: (r.evidence ?? "").slice(0, 200) });
+      evidence: (r.evidence ?? "").slice(0, 400) }); // DB 근거는 최대 300자(위임·동반개정). 200자에서 잘려 사유 칸이 잘렸다
   }
   const ko = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // Python sorted()와 같은 코드값 순서
   const ordin_bundles: Bundle[] = [...ordin.values()].map((b) => {

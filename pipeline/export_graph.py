@@ -123,7 +123,7 @@ def build(conn, name: str) -> dict:
                                 "authority": r["o_authority"], "kind": r["o_kind"]}
         edges.append({"from": f"a:{own[0]}:{own[1]}", "to": target, "kind": kind, "necessity": r["necessity"],
                       "method": r["method"], "note": r["note"], "text": r["dst_text"],
-                      "evidence": (r["evidence"] or "")[:200]})
+                      "evidence": (r["evidence"] or "")[:400]})  # 웹 graph.ts와 같게(DB 최대 300자)
     bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "orgs": len(b["orgs"]),
                 "examples": b["examples"], "org_names": sorted(b["orgs"], key=str)[:40],
                 "org_refs": [b["orgs"][o] for o in sorted(b["orgs"], key=str)[:40]]} for (own, kind), b in ordin.items()]

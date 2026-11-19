@@ -498,17 +498,147 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     if (!l || l.own || l.source !== "law") return "";
     return `/law/${encodeURIComponent(baseName(l.name))}` + (key ? `#a-${lid}-${key}` : "");
   };
-  function relLine(e: any, id: string) {
-    const other = e.from === id ? e.to : e.from;
-    let who = "", href = "";
-    if (!other) who = e.text || "대상 미상";
-    else if (D.articles[other]) who = `${lawName(D.articles[other].law)} ${artName(other)}`;
-    else if (D.others[other]) { who = `${lawName(D.others[other].law)} ${artName(other)}`; href = lawLink(D.others[other].law, D.others[other].key); }
-    else { who = lawName(+other.slice(2)) + " (법령 전체)"; href = lawLink(+other.slice(2)); }
-    const nec = e.necessity ? ` · 필요도 ${esc(e.necessity)}` : "";
-    const note = e.note ? ` · ${esc(e.note)}` : ""; // 약칭 추정·조문 추정·미수록 등
+  // ── 사유 칸(2026-11-20 사용자 "잘리고 직관적으로 이해하기 어렵다") ──────────────────────────
+  // 같은 상대 조문·같은 종류는 한 묶음으로, 방향은 문장으로, 근거는 잘린 조각 대신 그 조문 전문에서 문장 전체를 찾아 보인다
+  const SIDE: Record<string, string> = {
+    "인용": "◀ 기대는 조문", "내부 인용": "◀ 기대는 조문", "상위 위임": "◀ 기대는 조문", "특례(예외를 둠)": "◀ 기대는 조문", "개념차용": "◀ 기대는 조문",
+    "피인용": "▶ 영향받는 조문", "내부 피인용": "▶ 영향받는 조문", "위임": "▶ 영향받는 조문", "특례": "▶ 영향받는 조문", "개념차용됨": "▶ 영향받는 조문",
+    "유사제도": "◆ 비슷한 조문", "유사규정": "◆ 비슷한 조문", "동반개정이력": "◆ 함께 고쳐진 이력",
+  };
+  const MEANING: Record<string, (term: string) => string> = {
+    "인용": () => "이 조문이 법령 이름과 조문 번호를 적어 가리키는 조문",
+    "내부 인용": () => "이 조문이 가리키는 같은 법령 안의 조문",
+    "피인용": () => "법령 이름과 조문 번호를 적어 이 조문을 가리키는 조문",
+    "내부 피인용": () => "이 조문을 가리키는 같은 법령 안의 조문",
+    "위임": () => "이 조문이 자세한 내용을 정하도록 맡긴 하위 법령 조문",
+    "상위 위임": () => "이 조문에 자세한 내용을 정하도록 맡긴 상위 법령 조문",
+    "특례(예외를 둠)": () => "이 조문이 '…에도 불구하고'로 예외를 두는 대상 조문",
+    "특례": () => "이 조문에 대해 '…에도 불구하고'로 예외를 두는 조문",
+    "개념차용": (t) => `이 조문이 이름 없이 쓰는 용어${t ? ` '${t}'` : ""}의 뜻·절차를 정하는 조문(AI 추정)`,
+    "개념차용됨": (t) => `이 조문이 정한 용어${t ? ` '${t}'` : ""}를 법령 이름 없이 가져다 쓰는 조문(AI 추정)`,
+    "유사제도": () => "서로 가리키지는 않지만 같거나 비슷한 제도를 따로 둔 조문(AI 판정)",
+    "유사규정": () => "서로 가리키지는 않지만 비슷한 일반 규정을 둔 조문(AI 판정)",
+    "동반개정이력": () => "이 법령을 개정할 때 이 조문이 함께 고쳐진 적이 있습니다",
+  };
+  const NOTE: Record<string, string> = {
+    "약칭 추정": "원문이 '법'·'영' 같은 줄임말이라 대상 법령을 추정했습니다",
+    "조문 추정": "용어를 정한 조문 위치는 자동 추정이라 틀릴 수 있습니다",
+    "미수록": "수집한 현행 법령에 없는 이름입니다(옛 이름이거나 폐지)",
+    "대상 미상": "어느 법령을 가리키는지 알 수 없습니다",
+    "조약": "조약이라 수집 범위 밖입니다",
+  };
+  // 원문 근거가 어느 조문 본문에서 나왔는지: 가리키는 쪽(관계의 출발 조문) 본문이다
+  const OWN_SIDE = new Set(["인용", "내부 인용", "위임", "특례(예외를 둠)"]);
+  const OTHER_SIDE = new Set(["피인용", "내부 피인용", "상위 위임", "특례"]);
+  const AI_KINDS = new Set(["유사제도", "유사규정", "개념차용", "개념차용됨"]);
+  const artOf = (ref: string | null) => (ref ? D.articles[ref] || D.others[ref] : null);
+  function whoOf(other: string | null, e: any) {
+    if (!other) return { who: e.text || "대상 미상", href: "" };
+    if (D.articles[other]) return { who: `${lawName(D.articles[other].law)} ${artName(other)}`, href: "" };
+    if (D.others[other]) return { who: `${lawName(D.others[other].law)} ${artName(other)}`, href: lawLink(D.others[other].law, D.others[other].key) };
+    return { who: lawName(+other.slice(2)) + " (법령 전체)", href: lawLink(+other.slice(2)) };
+  }
+  // AI 근거 앞 표지와 '다른 후보'를 떼어 읽기 쉽게 한다
+  function aiReason(s: string) {
+    let t = s.replace(/^\[개념차용·조문 추정\]\s*/, "");
+    const own = /^\[기관 자체 운영 조항\]\s*/.test(t);
+    t = t.replace(/^\[기관 자체 운영 조항\]\s*/, "");
+    const [why, alt] = t.split(" / 다른 후보: ");
+    return `<div class="why-ai"><span class="lbl">AI 판단 근거</span>${esc(why)}${own ? '<div class="sub">기관이 자기 운영을 위해 같은 꼴로 둔 조항이라 필요도를 낮췄습니다</div>' : ""}${
+      alt ? `<div class="sub">다른 후보 조문: ${esc(alt)}</div>` : ""}</div>`;
+  }
+  // 묶음 하나(상대 조문 × 관계 종류)
+  function relGroup(es: any[], id: string) {
+    const e = es[0], other = e.from === id ? e.to : e.from;
+    const { who, href } = whoOf(other, e);
     const name = href ? `<a href="${esc(href)}">${esc(who)}</a>` : esc(who);
-    return `<div class="rel">${tag(e.kind)}<b>${name}</b>${nec}${note}${e.evidence ? `<div class="evi">${esc(e.evidence)}</div>` : ""}</div>`;
+    const terms = [...new Set(es.map((x) => x.text).filter(Boolean))] as string[];
+    // 방향 문장은 '이 조문'이 관계의 출발 조문일 때만 맞다(법령·다른 조문 상세에서는 종류 꼬리표만)
+    const mine = e.from === id;
+    const meaning = mine ? MEANING[e.kind]?.(/개념차용/.test(e.kind) ? terms.join("', '") : "") ?? "" : "";
+    const nec = e.necessity ? `<span class="nec">필요도 ${esc(e.necessity)}</span>` : "";
+    const notes = [...new Set(es.map((x) => x.note).filter(Boolean))].map((n) => `<div class="sub">※ ${esc(NOTE[n as string] ?? n)}</div>`).join("");
+    let body = "";
+    if (AI_KINDS.has(e.kind)) body = [...new Set(es.map((x) => x.evidence).filter(Boolean))].map((s) => aiReason(s as string)).join("");
+    else if (e.kind === "동반개정이력") {
+      body = es.filter((x) => x.evidence).map((x) => `<div class="evi"><span class="lbl">개정 부칙 문구${x.text ? ` · ${esc(x.text)}` : ""}</span>${esc(x.evidence)}</div>`).join("");
+    } else {
+      // 원문 근거: 저장된 조각(인용 앞뒤 40자)을 먼저 보이고, 화면에 나타나면 전문을 받아 문장 전체로 바꾼다
+      const src = OWN_SIDE.has(e.kind) ? e.from : OTHER_SIDE.has(e.kind) ? e.to : null;
+      const a = artOf(src);
+      const evs = es.filter((x) => x.evidence).map((x) => ({ s: x.evidence as string, m: (x.text as string) || "" }));
+      if (evs.length) {
+        body = `<div class="evis"${a ? ` data-k="${esc(`${a.law}:${a.key}`)}"` : ""} data-ev="${esc(JSON.stringify(evs))}">` +
+          evs.map((v) => `<div class="evi"><span class="lbl">근거 문장</span>…${esc(v.s)}…</div>`).join("") + "</div>";
+      }
+    }
+    return `<div class="rel"><div class="rel-head">${tag(e.kind)}<b>${name}</b>${nec}</div>
+      ${mine ? `<div class="dir"><span class="side">${SIDE[e.kind] ?? ""}</span>${esc(meaning)}${es.length > 1 && !AI_KINDS.has(e.kind) ? ` · ${es.length}곳` : ""}</div>` : ""}${notes}${body}</div>`;
+  }
+  // 관계 목록 → 묶음 HTML. 순서는 들어온 순서(종류 순)를 지킨다
+  function relGroups(rels: any[], id: string) {
+    const groups = new Map<string, any[]>();
+    rels.forEach((e) => {
+      const other = e.from === id ? e.to : e.from;
+      const k = `${e.kind}|${other ?? "?" + (e.text ?? "")}`;
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(e);
+    });
+    return [...groups.values()].map((es) => relGroup(es, id)).join("");
+  }
+  // 전문을 한 번만 받는다(상세 본문 상자와 같은 기억 장소를 쓴다)
+  function getFull(law: number, key: string): Promise<string | null> {
+    const k = `${law}:${key}`;
+    if (fullText.has(k)) return Promise.resolve(fullText.get(k)!);
+    const own = Object.values(D.articles).find((a) => a.law === law && a.key === key);
+    if (own && !(D.cut_marked ? own.cut : own.text.length >= 700)) return Promise.resolve(own.text);
+    return fetch(`/api/article?law=${law}&key=${encodeURIComponent(key)}`).then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!j || typeof j.text !== "string") return null; fullText.set(k, j.text); return j.text as string; }).catch(() => null);
+  }
+  // 조각이 들어 있는 줄(조문 본문은 항·호마다 줄이 나뉜다) 전체. 너무 길면 조각 앞뒤 250자만
+  // 조각 안에 인용 표기(m)가 있으면 그 표기가 든 줄만 보인다(조각이 항 머리말 줄까지 걸치는 경우)
+  function lineAround(text: string, snip: string, m = ""): string | null {
+    const at = text.indexOf(snip);
+    if (at < 0) return null;
+    const f = m ? snip.indexOf(m) : -1;
+    const i = f >= 0 ? at + f : at, len = f >= 0 ? m.length : snip.length;
+    let s = text.lastIndexOf("\n", i) + 1, t = text.indexOf("\n", i + len);
+    if (t < 0) t = text.length;
+    const pre = i - s > 250 ? "…" : "", post = t - (i + len) > 250 ? "…" : "";
+    if (pre) s = i - 250;
+    if (post) t = i + len + 250;
+    return pre + text.slice(s, t).trim() + post;
+  }
+  // 문장 안에서 이 관계를 만든 표기만 강조한다. 못 찾으면 인용·위임 문구 전체 강조로 대신한다
+  function markCite(line: string, m: string) {
+    const tries = m ? [m, m.replace(/^「[^」]*」\s*/, "")].filter((x) => x.length >= 3) : [];
+    for (const t of tries) {
+      const i = line.indexOf(t);
+      if (i >= 0) return esc(line.slice(0, i)) + `<mark class="hl">${esc(t)}</mark>` + esc(line.slice(i + t.length));
+    }
+    return highlight(line);
+  }
+  // 화면에 나타난 근거 묶음만 전문을 받아 문장으로 바꾼다(관계가 수백 개인 조문에서 요청이 몰리지 않게)
+  const eviObserver = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((ents) => {
+    ents.forEach((en) => { if (en.isIntersecting) { eviObserver!.unobserve(en.target); expandEvis(en.target as HTMLElement); } });
+  });
+  async function expandEvis(box: HTMLElement) {
+    const k = box.dataset.k;
+    const evs: { s: string; m: string }[] = JSON.parse(box.dataset.ev || "[]");
+    const cut = k ? k.indexOf(":") : -1;
+    const text = k ? await getFull(+k.slice(0, cut), k.slice(cut + 1)) : null;
+    const seen = new Set<string>();
+    const html = evs.map((v) => {
+      const line = (text && lineAround(text, v.s, v.m)) || null;
+      const key = line ?? v.s;
+      if (seen.has(key)) return "";
+      seen.add(key);
+      return `<div class="evi"><span class="lbl">근거 문장</span>${line ? markCite(line, v.m) : "…" + markCite(v.s, v.m) + "…"}</div>`;
+    }).join("");
+    if (box.isConnected) box.innerHTML = html;
+  }
+  function watchEvis(el: HTMLElement) {
+    // 앞 8묶음은 바로 채우고, 나머지는 화면에 나타날 때 채운다
+    el.querySelectorAll<HTMLElement>(".evis").forEach((b, i) => (eviObserver && i >= 8 ? eviObserver.observe(b) : expandEvis(b)));
   }
   // 본문 상자: 확인할 부분(인용·조문 번호·위임·특례·차용 용어)을 파란 굵은 글씨로. 관계도 데이터는 앞부분만 담으므로 잘렸으면 전문을 받아 바꾼다
   const fullText = new Map<string, string>();
@@ -534,7 +664,13 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const termsOf = (rels: any[]) => rels.filter((e) => /개념차용/.test(e.kind) && e.text).map((e) => e.text as string);
   // 조문 중심 화면의 상세는 3단: 기준 조문(왼쪽 목록에서 고른 조문) · 선택한 조문(그래프에서 누른 마디) · 사유(2026-11-17 사용자 요청)
   let selRef: string | null = null, shown: { id: string; rels: any[]; bundles: any[] } | null = null;
-  const bundleLine = (b: any) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b> (${esc(b.kind)})<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`;
+  // 자치법규 묶음 한 줄: 몇 건이 어느 방향으로 이어졌는지 문장으로
+  const BUNDLE_MEANING: Record<string, string> = {
+    "피인용": "▶ 이 조문을 가리키는 조례·규칙", "위임": "▶ 이 조문이 정하도록 맡긴 조례·규칙",
+    "인용": "◀ 이 조문이 가리키는 조례·규칙", "상위 위임": "◀ 이 조문에 정하도록 맡긴 조례·규칙",
+  };
+  const bundleLine = (b: any) => `<div class="rel"><div class="rel-head"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b></div>
+    <div class="dir">${esc(BUNDLE_MEANING[b.kind] ?? b.kind)}</div><div class="evi"><span class="lbl">예시</span>${b.examples.map(esc).join(" / ")}</div></div>`;
   // 시행예정 비교: 현행 본문에 없는 줄을 표시한다. 현행 전문을 아직 못 받았으면 미리보기 기준이라 더 많이 표시될 수 있다
   function pendingText(p: Pending, now: string) {
     const have = new Set(now.split("\n").map((l) => l.trim()));
@@ -580,7 +716,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     $("d-sel").innerHTML = `<h4>선택한 조문</h4><p class="hint">그래프에서 조문을 누르면 여기에 본문이 나오고, 아래에는 두 조문 사이의 사유만 보입니다.</p>`;
     $("d-why").innerHTML = `<h4>사유 · 관계 ${(rels.length + bundles.length).toLocaleString()}개 전부</h4>
       ${bundles.map(bundleLine).join("")}
-      ${sorted.map((e) => relLine(e, id)).join("") || '<p class="hint">켜 둔 종류의 관계가 없습니다. 위에서 관계 종류를 골라 보세요.</p>'}`;
+      ${relGroups(sorted, id) || '<p class="hint">켜 둔 종류의 관계가 없습니다. 위에서 관계 종류를 골라 보세요.</p>'}`;
+    watchEvis($("d-why"));
   }
   const backBtn = `<button class="btn" type="button" data-act="all">← 관계 전부 보기</button>`;
   function wireSel() {
@@ -602,7 +739,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         ${own ? `<button class="btn" type="button" data-act="${esc(ref)}">이 조문을 기준으로 보기 →</button>` : ""}
         ${href ? `<a class="btn" href="${esc(href)}">이 조문 중심 관계도 →</a>` : ""}</p>`;
     $("d-why").innerHTML = `<h4>사유 · 두 조문 사이 관계 ${between.length}개</h4>
-      ${between.map((e) => relLine(e, shown!.id)).join("") || '<p class="hint">켜 둔 종류의 관계가 없습니다.</p>'}`;
+      ${relGroups(between, shown.id) || '<p class="hint">켜 둔 종류의 관계가 없습니다.</p>'}`;
+    watchEvis($("d-why"));
     wireSel();
   }
   function selectLaw(lid: number) {
@@ -613,7 +751,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const href = lawLink(lid);
     $("d-sel").innerHTML = `<h4>선택한 법령</h4><h3>${esc(lawName(lid))}</h3><div class="law">${esc((LAWS[lid] || {}).authority || "")}</div>
       <p class="sel-acts">${backBtn}${href ? ` <a class="btn" href="${esc(href)}">이 법령 관계도 →</a>` : ""}</p>`;
-    $("d-why").innerHTML = `<h4>사유 · 이 법령과의 관계 ${between.length}개</h4>${between.map((e) => relLine(e, shown!.id)).join("")}`;
+    $("d-why").innerHTML = `<h4>사유 · 이 법령과의 관계 ${between.length}개</h4>${relGroups(between, shown.id)}`;
+    watchEvis($("d-why"));
     wireSel();
   }
   // 자치법규 묶음: 어느 지자체가 이 조문과 이어졌는지(지자체 이름은 앞 40곳, 예시 조례는 6개까지 담겨 있다)
@@ -654,14 +793,16 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       ${textBox(o, 260, termsOf(rels))}
       ${href ? `<p><a class="btn" href="${esc(href)}">이 조문 중심 관계도 보기 →</a></p>` : ""}
       <p class="hint">이 조문과 이어진 ${esc(D.system)} 체계 조문</p>
-      ${rels.map((e) => relLine(e, nid)).join("")}`;
+      ${relGroups(rels, nid)}`;
+    watchEvis(detail);
   }
   function showLaw(lid: number) {
     const rels = visibleEdges().filter((e) => (e.to && D.others[e.to] && D.others[e.to].law === lid) || e.to === "l:" + lid);
     const href = lawLink(lid);
     detail.innerHTML = `<h3>${esc(lawName(lid))}</h3><div class="law">${esc((LAWS[lid] || {}).authority || "")}</div>
       ${href ? `<p><a class="btn" href="${esc(href)}">이 법령 관계도 보기 →</a></p>` : ""}
-      <p class="hint">${esc(D.system)} 체계와 이어진 관계 ${rels.length}개</p>${rels.slice(0, 60).map((e) => relLine(e, e.to!)).join("")}`;
+      <p class="hint">${esc(D.system)} 체계와 이어진 관계 ${rels.length}개</p>${rels.slice(0, 60).map((e) => relGroup([e], e.to!)).join("")}`;
+    watchEvis(detail);
   }
   function showInner(lid: number) {
     detail.innerHTML = `<h3>${esc(lawName(lid))}</h3><div class="law">${esc((LAWS[lid] || {}).authority || "")}</div>
@@ -697,6 +838,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   render();
 
   return () => {
+    eviObserver?.disconnect();
     window.removeEventListener("hashchange", render);
     document.removeEventListener("click", onDocClick);
     document.removeEventListener("keydown", onKey);
