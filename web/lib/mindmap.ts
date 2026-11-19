@@ -72,7 +72,10 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       // '전체'는 처음 화면에 켜진 종류를 모두 더한다(자치법규 묶음 포함). 관계도의 왼쪽·오른쪽·유사 가지와 같은 체계 안 관계를 더하면 이 숫자가 된다
       const n = g === "전체" ? ALL.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
       b.disabled = !n && g !== "전체";
-      b.innerHTML = (color ? `<i style="background:var(--${color})"></i>` : "") + `${g} <span class="n">${n.toLocaleString()}</span>`;
+      // 자치법규 탭은 관계 건수와 서로 다른 문서 수를 함께(문서 수가 없는 예전 캐시는 건수만)
+      const docs = g === "자치법규" && D.ordin_docs != null ? ` <span class="n2">· ${D.ordin_docs.toLocaleString()}개 문서</span>` : "";
+      b.innerHTML = (color ? `<i style="background:var(--${color})"></i>` : "") + `${g} <span class="n">${n.toLocaleString()}${g === "자치법규" ? "건" : ""}</span>${docs}`;
+      if (g === "자치법규") b.title = `관계 ${n.toLocaleString()}건` + (D.ordin_docs != null ? ` · 서로 다른 자치법규 ${D.ordin_docs.toLocaleString()}개` : "");
     });
   }
   // 내부 인용 탭은 일단 숨긴다(2026-11-17 사용자 요청). 다시 보이려면 아래 filter를 지운다
@@ -428,7 +431,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     ["dep", "aff", "none"].forEach((s) => {
       const mine = bundles.filter((b) => sideOf(b.kind) === s).sort((x, y) => kord(x.kind) - kord(y.kind));
       if (mine.length) branches[s].push(ordinBranch(s, mine.map((b) =>
-        [`자치법규 ${b.count.toLocaleString()}건 · ${b.kind} · ${b.orgs}개 지자체`, { ecls: "leafedge", ew: 2, bk: b.kind }])));
+        [`자치법규 ${b.count.toLocaleString()}건${b.docs ? ` · ${b.docs.toLocaleString()}개 문서` : ""} · ${b.kind} · ${b.orgs}개 지자체`, { ecls: "leafedge", ew: 2, bk: b.kind }])));
     });
     const r = makeRoot(`${lawName(a.law)} ${artName(id)}`, branches);
     prepareFold(id, r, leaves.size > 80);
@@ -672,7 +675,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     "피인용": "▶ 이 조문을 가리키는 조례·규칙", "위임": "▶ 이 조문이 정하도록 맡긴 조례·규칙",
     "인용": "◀ 이 조문이 가리키는 조례·규칙", "상위 위임": "◀ 이 조문에 정하도록 맡긴 조례·규칙",
   };
-  const bundleLine = (b: any) => `<div class="rel"><div class="rel-head"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건 · ${b.orgs}개 지자체</b></div>
+  const bundleLine = (b: any) => `<div class="rel"><div class="rel-head"><span class="tag" style="background:var(--ordin)">자치법규</span><b>${b.count.toLocaleString()}건${b.docs ? ` · ${b.docs.toLocaleString()}개 문서` : ""} · ${b.orgs}개 지자체</b></div>
     <div class="dir">${esc(BUNDLE_MEANING[b.kind] ?? b.kind)}</div><div class="evi"><span class="lbl">예시</span>${b.examples.map(esc).join(" / ")}</div></div>`;
   // 시행예정 비교: 현행 본문에 없는 줄을 표시한다. 현행 전문을 아직 못 받았으면 미리보기 기준이라 더 많이 표시될 수 있다
   function pendingText(p: Pending, now: string) {
@@ -769,7 +772,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const b = shown.bundles.find((x) => x.kind === kind);
     if (!b) return;
     selRef = "b:" + kind;
-    $("d-sel").innerHTML = `<h4>선택한 자치법규</h4><h3>자치법규 ${b.count.toLocaleString()}건 · ${esc(kind)}</h3>
+    $("d-sel").innerHTML = `<h4>선택한 자치법규</h4><h3>자치법규 ${b.count.toLocaleString()}건${b.docs ? ` · ${b.docs.toLocaleString()}개 문서` : ""} · ${esc(kind)}</h3>
       <div class="law">${b.orgs.toLocaleString()}개 지자체${b.org_refs ? " · 이름을 누르면 조례 본문" : ""}</div>${orgList(b)}
       <p class="sel-acts">${backBtn}</p>`;
     $("d-why").innerHTML = `<h4>사유 · 예시 조례</h4>${bundleLine(b)}${ordinHint}`;
@@ -786,7 +789,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     const total = bs.reduce((s, b) => s + b.count, 0);
     detail.innerHTML = `<h3>자치법규 ${total.toLocaleString()}건 · ${esc(kind)}</h3>
       <p class="hint">${esc(D.system)} 체계 조문 ${bs.length}개와 이어져 있습니다. 조문을 누르면 그 조문 중심으로 봅니다.</p>
-      ${bs.map((b) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b><a href="#${esc(toHash(b.from))}">${esc(lawName(D.articles[b.from]?.law))} ${esc(artName(b.from))}</a></b> · ${b.count.toLocaleString()}건 · ${b.orgs}개 지자체<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`).join("")}`;
+      ${bs.map((b) => `<div class="rel"><span class="tag" style="background:var(--ordin)">자치법규</span><b><a href="#${esc(toHash(b.from))}">${esc(lawName(D.articles[b.from]?.law))} ${esc(artName(b.from))}</a></b> · ${b.count.toLocaleString()}건${b.docs ? ` · ${b.docs.toLocaleString()}개 문서` : ""} · ${b.orgs}개 지자체<div class="evi">${b.examples.map(esc).join(" / ")}</div></div>`).join("")}`;
   }
   function showOther(nid: string) {
     const o = D.others[nid];

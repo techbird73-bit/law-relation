@@ -93,7 +93,8 @@ def build(conn, name: str) -> dict:
         sql = REL_SQL.format(incoming=incoming, mine=mine, other=other, other_law=other_law, snip=SNIP_OTHER)
         rows += [dict(zip(COLS, t)) for t in conn.execute(sql, (law_ids,)).fetchall()]
     others, edges = {}, []
-    ordin = defaultdict(lambda: {"count": 0, "orgs": {}, "examples": []})
+    ordin = defaultdict(lambda: {"count": 0, "docs": set(), "orgs": {}, "examples": []})
+    ordin_docs = set()  # 서로 다른 자치법규 문서(웹 graph.ts와 같다)
     for r in rows:
         own = id_of.get(r["mine"])
         if own not in arts:
@@ -102,6 +103,9 @@ def build(conn, name: str) -> dict:
         if r["o_source"] == "ordin":  # 자치법규는 조문마다 한 묶음(표준조례 묶음 방침)
             b = ordin[(own, kind)]
             b["count"] += 1
+            if r["o_law"] is not None:
+                b["docs"].add(r["o_law"])
+                ordin_docs.add(r["o_law"])
             # 지자체마다 이어진 조례 조문 하나를 기억해 화면에서 그 본문을 열 수 있게 한다
             b["orgs"].setdefault(r["o_authority"], [r["o_law"], r["o_key"], f"{r['o_name']} {label(r['o_key'], r['o_jo'], r['o_branch'])}"] if r["o_key"] else None)
             if len(b["examples"]) < 6:
@@ -124,13 +128,13 @@ def build(conn, name: str) -> dict:
         edges.append({"from": f"a:{own[0]}:{own[1]}", "to": target, "kind": kind, "necessity": r["necessity"],
                       "method": r["method"], "note": r["note"], "text": r["dst_text"],
                       "evidence": (r["evidence"] or "")[:400]})  # 웹 graph.ts와 같게(DB 최대 300자)
-    bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "orgs": len(b["orgs"]),
+    bundles = [{"from": f"a:{own[0]}:{own[1]}", "kind": kind, "count": b["count"], "docs": len(b["docs"]), "orgs": len(b["orgs"]),
                 "examples": b["examples"], "org_names": sorted(b["orgs"], key=str)[:40],
                 "org_refs": [b["orgs"][o] for o in sorted(b["orgs"], key=str)[:40]]} for (own, kind), b in ordin.items()]
     pending, pending_new = pending_changes(conn, law_ids, arts)
     return {"system": name, "cut_marked": True, "laws": list(laws.values()),
             "articles": {f"a:{k[0]}:{k[1]}": v for k, v in arts.items()}, "others": others,
-            "edges": edges, "ordin_bundles": bundles, "pending": pending, "pending_new": pending_new}
+            "edges": edges, "ordin_bundles": bundles, "ordin_docs": len(ordin_docs), "pending": pending, "pending_new": pending_new}
 
 
 TEMPLATE = lawapi.PROJECT_ROOT / "web" / "prototype" / "relation-graph.html"

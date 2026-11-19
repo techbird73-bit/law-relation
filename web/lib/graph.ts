@@ -14,13 +14,14 @@ export type Edge = {
 };
 // org_refs[i]: org_names[i] 지자체의 이어진 조례 조문 하나 [법령id, 조문키, 이름](화면에서 본문을 연다)
 export type OrgRef = [number, string, string] | null;
-export type Bundle = { from: string; kind: string; count: number; orgs: number; examples: string[]; org_names: string[]; org_refs?: OrgRef[] };
+// docs: 서로 다른 자치법규 문서 수(count는 관계 건수, 2026-11-20 사용자 "문서 수도 함께")
+export type Bundle = { from: string; kind: string; count: number; docs?: number; orgs: number; examples: string[]; org_names: string[]; org_refs?: OrgRef[] };
 // 시행예정 내용: eff 시행일(YYYY-MM-DD), deleted 그날 삭제, cut 미리보기로 잘림. PendingNew는 그날 새로 생기는 조문
 export type Pending = { eff: string; text: string; cut?: boolean; deleted?: boolean };
 export type PendingNew = Pending & { law: number; key: string; label: string; title: string };
 export type Graph = {
   system: string; cut_marked?: boolean; laws: Law[]; articles: Record<string, Art>; others: Record<string, Art>;
-  edges: Edge[]; ordin_bundles: Bundle[]; pending?: Record<string, Pending[]>; pending_new?: PendingNew[];
+  edges: Edge[]; ordin_bundles: Bundle[]; ordin_docs?: number; pending?: Record<string, Pending[]>; pending_new?: PendingNew[];
 };
 
 const REL_SQL = (incoming: boolean) => {
@@ -106,7 +107,8 @@ async function buildFor(members: Member[], system: string): Promise<Graph> {
 
   const others: Record<string, Art> = {};
   const edges: Edge[] = [];
-  const ordin = new Map<string, { own: string; kind: string; count: number; orgs: Map<string, OrgRef>; examples: string[] }>();
+  const ordin = new Map<string, { own: string; kind: string; count: number; docs: Set<number>; orgs: Map<string, OrgRef>; examples: string[] }>();
+  const ordinDocs = new Set<number>();
   for (const r of rows) {
     const own = idOf.get(r.mine);
     if (!own || !arts.has(own)) continue;
@@ -115,8 +117,9 @@ async function buildFor(members: Member[], system: string): Promise<Graph> {
     // 자치법규는 조문마다 한 묶음(표준조례 묶음 방침). 가운데 둔 문서 자신(자치법규 관계도의 내부 인용)은 묶지 않는다
     if (r.o_source === "ordin" && !(r.o_law != null && laws.get(r.o_law)?.own)) {
       const k = `${own}|${kind}`;
-      const b = ordin.get(k) ?? { own, kind, count: 0, orgs: new Map<string, OrgRef>(), examples: [] };
+      const b = ordin.get(k) ?? { own, kind, count: 0, docs: new Set<number>(), orgs: new Map<string, OrgRef>(), examples: [] };
       b.count += 1;
+      if (r.o_law != null) { b.docs.add(r.o_law); ordinDocs.add(r.o_law); }
       const org = r.o_authority ?? "";
       if (!b.orgs.has(org)) {
         b.orgs.set(org, r.o_key && r.o_law != null ? [r.o_law, r.o_key, `${r.o_name} ${joLabel(r.o_jo, r.o_branch, r.o_key)}`] : null);
@@ -143,7 +146,7 @@ async function buildFor(members: Member[], system: string): Promise<Graph> {
   const ko = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // Python sorted()와 같은 코드값 순서
   const ordin_bundles: Bundle[] = [...ordin.values()].map((b) => {
     const names = [...b.orgs.keys()].sort(ko).slice(0, 40);
-    return { from: `a:${b.own}`, kind: b.kind, count: b.count, orgs: b.orgs.size, examples: b.examples,
+    return { from: `a:${b.own}`, kind: b.kind, count: b.count, docs: b.docs.size, orgs: b.orgs.size, examples: b.examples,
       org_names: names, org_refs: names.map((n) => b.orgs.get(n) ?? null) };
   });
   const articles: Record<string, Art> = {};
@@ -158,5 +161,5 @@ async function buildFor(members: Member[], system: string): Promise<Graph> {
     if (arts.has(`${r.law}:${r.key}`)) (pending[`a:${r.law}:${r.key}`] ??= []).push(item);
     else if (!r.deleted) pending_new.push({ law: r.law, key: r.key, label: joLabel(r.jo, r.branch, r.key), title: r.title ?? "", ...item });
   }
-  return { system, cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles, pending, pending_new };
+  return { system, cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles, ordin_docs: ordinDocs.size, pending, pending_new };
 }

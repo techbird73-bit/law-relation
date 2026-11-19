@@ -160,6 +160,7 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
   background: none; border: 0; padding: 7px 4px 6px 12px; cursor: pointer; border-radius: 8px 0 0 0; }
 .tab i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .tab .n { font-variant-numeric: tabular-nums; font-size: .75rem; color: var(--muted); }
+.tab .n2 { font-variant-numeric: tabular-nums; font-size: .72rem; color: var(--muted); }
 .tabwrap:hover:not(:has(.tab:disabled)) .tab { color: var(--ink); }
 .tab[aria-selected="true"] { color: var(--ink); font-weight: 700; }
 .tab:disabled { cursor: default; }
