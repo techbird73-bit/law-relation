@@ -40,15 +40,17 @@ def article_key(jo: int | None, branch: int) -> str | None:
     return f"{jo:04d}{branch:02d}" if jo else None
 
 
-def build(raws: list[str], docs, stats: Counter, unresolved: Counter, unresolved_other: Counter | None = None):
-    """(적재할 위임 행 목록, 법제처 인용 링크 목록) 을 돌려준다."""
+def build(raws: list[str], docs, stats: Counter, unresolved: Counter, unresolved_other: Counter | None = None,
+          keysets=None):
+    """(적재할 위임 행 목록, 법제처 인용 링크 목록) 을 돌려준다. keysets를 주면 조문 열쇠 목록을 docs에서 만들지 않는다."""
     by_mst = {(s, d["law"]["MST"]): d for s, d in docs}
     by_name = {}
     for s, d in docs:
         if d["law"].get("현행여부") != "N":
             by_name.setdefault((s, norm(d["law"]["법령명"])), d)
     law_by_id = {d["law"]["법령ID"]: d for s, d in docs if s == "law"}
-    keysets = {(s, d["law"]["MST"]): set(a["article_key"] for a in d["articles"]) for s, d in docs}
+    if keysets is None:
+        keysets = {(s, d["law"]["MST"]): set(a["article_key"] for a in d["articles"]) for s, d in docs}
 
     unresolved_other = Counter() if unresolved_other is None else unresolved_other
     rows, cites, seen = [], [], set()

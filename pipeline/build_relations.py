@@ -122,12 +122,15 @@ def expand(keys: list[str], start: tuple[int, int], end: tuple[int, int]) -> lis
     return [k for k in keys if len(k) == 6 and k.isdigit() and lo <= k <= hi][:60]
 
 
-def build(docs, stats: Counter, unresolved: Counter):
+def build(docs, stats: Counter, unresolved: Counter, targets=None, keysets=None):
+    """targets를 주면 그 문서에서만 인용을 뽑는다(매일 갱신: docs는 DB에서 만든 이름 목록, targets는 새 판).
+    keysets를 주면 (source, MST) → 조문 열쇠 목록을 docs에서 만들지 않고 그것을 쓴다."""
     index = build_index(docs)
     loose_index = build_loose_index(docs)
     known = lambda name: norm(name) in index  # noqa: E731
-    keysets = {(s, d["law"]["MST"]): [a["article_key"] for a in d["articles"]] for s, d in docs}
-    for source, d in docs:
+    if keysets is None:
+        keysets = {(s, d["law"]["MST"]): [a["article_key"] for a in d["articles"]] for s, d in docs}
+    for source, d in (docs if targets is None else targets):
         law = d["law"]
         if law.get("현행여부") == "N":
             continue

@@ -1,6 +1,6 @@
-# 법제처 원본을 Supabase Storage로 증분 수집한다. 하루 한 번 그날 목록을 받아, 처음 보는 버전(개정·신설)의 본문만 받는다.
-# 전체 수집은 2026-11-16에 끝났다(법령 5,630·행정규칙 24,278·자치법규 162,210·위임법령 5,593).
-name: 원본 수집
+# 매일 법제처 원본을 Supabase Storage로 증분 수집하고(그날 목록 + 처음 보는 판의 본문), 바뀐 문서만 DB·관계·관계도 캐시에 반영한다.
+# 전체 수집은 2026-11-16에 끝났다(법령 5,630·행정규칙 24,278·자치법규 162,210·위임법령 5,593). 노트북 없이 여기서 돈다.
+name: 매일 갱신
 
 on:
   schedule:
@@ -8,42 +8,51 @@ on:
   workflow_dispatch:
     inputs:
       sources:
-        description: "대상 (쉼표 구분: law, delegated, admrul, ordin)"
-        default: "law,delegated,admrul,ordin"
-      workers:
-        description: "동시 요청 수 (차단 위험 때문에 2 이하 권장)"
-        default: "2"
-      limit:
-        description: "대상별 새로 저장할 최대 건수 (0은 제한 없음, 시험할 때 작게)"
-        default: "0"
+        description: "수집 대상 (쉼표 구분: law, delegated, admrul, ordin, eflaw)"
+        default: "law,delegated,admrul,ordin,eflaw"
+      update:
+        description: "수집 뒤 DB 갱신 (run: 실행, dry: 계산만 하고 되돌림, skip: 수집만)"
+        default: "run"
 
 concurrency:
   group: collect-raw
   cancel-in-progress: false
 
 jobs:
-  collect:
+  update:
     runs-on: ubuntu-latest
-    timeout-minutes: 180   # 증분은 목록 받기(해외 실행기에서 약 25분)와 개정분 본문이라 길지 않다
+    timeout-minutes: 300
     env:
       LAW_OC: ${{ secrets.LAW_OC }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 라이브러리 설치
+        run: pip install "psycopg[binary]>=3.2" "anthropic>=2.8"
       - name: 단위 테스트
         run: python -m unittest discover -s tests
+      - name: 목록 날짜(한국시각)
+        run: echo "LIST_DATE=$(TZ=Asia/Seoul date +%Y%m%d)" >> "$GITHUB_ENV"
       - name: 수집 실행
         run: >
           python pipeline/collect_raw.py
           --storage supabase
-          --sources "${{ inputs.sources || 'law,delegated,admrul,ordin' }}"
-          --workers "${{ inputs.workers || '2' }}"
-          --limit "${{ inputs.limit || '0' }}"
-          --max-minutes 160
+          --sources "${{ inputs.sources || 'law,delegated,admrul,ordin,eflaw' }}"
+          --workers 2
+          --list-date "$LIST_DATE"
+          --max-minutes 200
+      - name: DB 갱신
+        if: ${{ (inputs.update || 'run') != 'skip' }}
+        run: >
+          python pipeline/daily_update.py
+          --list-date "$LIST_DATE"
+          ${{ inputs.update == 'dry' && '--dry-run' || '' }}
       - name: 실패 기록 보관
         if: always()
         uses: actions/upload-artifact@v4

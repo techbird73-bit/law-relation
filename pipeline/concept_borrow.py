@@ -439,6 +439,11 @@ def relation_rows(conn, generic_min: int = 300):
              for t in terms if t["id"] in arts for it in t["항목"]]
     items = new_items(items, conn)
     freq = Counter((re.sub(r"\s+", "", it["용어"]), base_name(it["정하는법률"])) for it in items)
+    return rows_from_items(conn, items, lambda it: freq[(re.sub(r"\s+", "", it["용어"]), base_name(it["정하는법률"]))] >= generic_min)
+
+
+def rows_from_items(conn, items: list[dict], is_generic) -> list[tuple]:
+    """new_items를 거친 용어 항목 → 관계 행. is_generic(항목)이 참이면 일반 용어로 보고 필요도를 '하'로 둔다."""
     res = Resolver(conn)
     law_id = {re.sub(r"\s+", "", n): i for i, n in conn.execute(
         "select id, name from laws where status = '현행' and source = 'law'").fetchall()}
@@ -465,7 +470,7 @@ def relation_rows(conn, generic_min: int = 300):
         seen.add(key)
         dst_law = law_id.get(re.sub(r"\s+", "", dst[1])) if dst else law_id[base]
         others = ", ".join(f"{a[1]} {jo_label(a[2], a[3])}({a[4] or ''})" for a in cands[1:3])
-        nec = "하" if it["확신"] == "하" or freq[(re.sub(r"\s+", "", it["용어"]), base)] >= generic_min else None
+        nec = "하" if it["확신"] == "하" or is_generic(it) else None
         out.append((it["src"]["id"], dst[0] if dst else None, dst_law, jb.no_nul(it["용어"]), nec,
                     jb.no_nul(TAG + it["근거"] + (f" / 다른 후보: {others}" if others else ""))))
     return out

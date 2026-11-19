@@ -34,11 +34,13 @@ def parse_items(text: str) -> list[dict]:
     return out
 
 
-def build(docs, stats: Counter):
+def build(docs, stats: Counter, targets=None, keysets=None):
+    """targets를 주면 그 문서의 부칙만 본다. keysets(법령 MST → 조문 열쇠)를 주면 docs에서 만들지 않는다."""
     index, loose_index = build_index(docs), build_loose_index(docs)
-    keysets = {d["law"]["MST"]: set(a["article_key"] for a in d["articles"]) for s, d in docs}
+    if keysets is None:
+        keysets = {d["law"]["MST"]: set(a["article_key"] for a in d["articles"]) for s, d in docs}
     seen = set()
-    for source, d in docs:
+    for source, d in (docs if targets is None else targets):
         x = d["law"]
         for b in d["addenda"]:
             for item in parse_items(b["내용"]):

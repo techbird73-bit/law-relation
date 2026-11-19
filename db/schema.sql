@@ -94,6 +94,9 @@ create table relations (
 create index on relations (src_article_id);
 create index on relations (dst_article_id);
 create index on relations (type);
+-- 법령 단위 관계 찾기(연관법령카드 '법령 전체' 묶음, 2026-11-18)와 법령 행을 지울 때 연쇄 삭제(매일 갱신, 2026-11-19)
+create index relations_whole_law_idx on relations (dst_law_id) where dst_article_id is null;
+create index relations_dst_law_id_idx on relations (dst_law_id);
 
 -- 정의 용어 사전 (유사개념용)
 create table terms (
