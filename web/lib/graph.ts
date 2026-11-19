@@ -6,7 +6,7 @@ import { baseName, joLabel, relationKind, systemNames } from "./labels";
 const SNIP_OWN = 700;
 const SNIP_OTHER = 260;
 
-export type Law = { id: number; name: string; own: boolean; source: string; authority: string; kind?: string };
+export type Law = { id: number; name: string; own: boolean; source: string; authority: string; kind?: string; sid?: string }; // sid: 문서ID(행정규칙·자치법규 관계도 주소)
 export type Art = { law: number; key: string; label: string; title: string; text: string; cut?: boolean }; // cut: 미리보기로 잘림
 export type Edge = {
   from: string; to: string | null; kind: string; necessity: string | null; method: string;
@@ -32,7 +32,7 @@ select a.id::float8 as mine, r.type, r.scope, r.necessity, r.method, r.dst_note 
        coalesce(r.rationale, r.evidence) as evidence,
        oa.id::float8 as o_id, oa.article_key as o_key, oa.jo_no as o_jo, oa.jo_branch as o_branch, oa.title as o_title,
        left(oa.content, ${SNIP_OTHER}) as o_text, length(oa.content) > ${SNIP_OTHER} as o_cut,
-       ol.id::float8 as o_law, ol.name as o_name, ol.source as o_source, ol.authority as o_authority, ol.kind as o_kind
+       ol.id::float8 as o_law, ol.name as o_name, ol.source as o_source, ol.authority as o_authority, ol.kind as o_kind, ol.source_id as o_sid
 from relations r
 join articles a on a.id = r.${mine}
 left join articles oa on oa.id = r.${other}
@@ -49,26 +49,39 @@ from laws h
 join laws p on p.source = 'law' and p.status = '시행예정' and p.source_id = h.source_id
 join articles e on e.law_id = p.id and not e.is_addendum and e.article_key not like 'tbl:%'
 left join articles c on c.law_id = h.id and c.article_key = e.article_key and not c.is_addendum
-where h.id = any($1) and c.content_hash is distinct from e.content_hash and not (coalesce(c.is_deleted, true) and e.is_deleted)
+where h.id = any($1) and h.source = 'law' and c.content_hash is distinct from e.content_hash and not (coalesce(c.is_deleted, true) and e.is_deleted)
 order by p.effective_at, e.article_key`;
 
 type Row = {
   mine: number; type: string; scope: string | null; necessity: string | null; method: string; note: string | null;
   dst_text: string | null; evidence: string | null; o_id: number | null; o_key: string | null; o_jo: number | null;
   o_branch: number | null; o_title: string | null; o_text: string | null; o_cut: boolean | null; o_law: number | null; o_name: string | null;
-  o_source: string | null; o_authority: string | null; o_kind: string | null; incoming?: boolean;
+  o_source: string | null; o_authority: string | null; o_kind: string | null; o_sid: string | null; incoming?: boolean;
 };
+
+type Member = { id: number; name: string; source: string; authority: string | null; sid: string };
+const MEMBER_COLS = "id::float8 as id, name, source, authority, source_id as sid";
 
 /** 법률(또는 시행령·시행규칙) 이름으로 체계를 찾는다. 없으면 null */
 export async function buildGraph(name: string): Promise<Graph | null> {
-  const members = await q<{ id: number; name: string; source: string; authority: string | null }>(
-    "select id::float8 as id, name, source, authority from laws where status = '현행' and source = 'law' and name = any($1) order by name",
+  const members = await q<Member>(
+    `select ${MEMBER_COLS} from laws where status = '현행' and source = 'law' and name = any($1) order by name`,
     [systemNames(name)],
   );
-  if (!members.length) return null;
+  return members.length ? buildFor(members, baseName(name)) : null;
+}
+
+/** 행정규칙·자치법규 문서 하나(문서ID)를 가운데 둔 관계도. 개정돼도 문서ID는 그대로라 주소가 유지된다 */
+export async function buildDocGraph(source: "admrul" | "ordin", sid: string): Promise<Graph | null> {
+  const members = await q<Member>(
+    `select ${MEMBER_COLS} from laws where status = '현행' and source = $1 and source_id = $2 limit 1`, [source, sid]);
+  return members.length ? buildFor(members, members[0].name) : null;
+}
+
+async function buildFor(members: Member[], system: string): Promise<Graph> {
   const lawIds = members.map((m) => m.id);
   const laws = new Map<number, Law>();
-  members.forEach((m) => laws.set(m.id, { id: m.id, name: m.name, own: true, source: m.source, authority: m.authority ?? "" }));
+  members.forEach((m) => laws.set(m.id, { id: m.id, name: m.name, own: true, source: m.source, authority: m.authority ?? "", sid: m.sid }));
 
   const arts = new Map<string, Art>(); // "법령id:조문키" → 조문
   const idOf = new Map<number, string>();
@@ -99,7 +112,8 @@ export async function buildGraph(name: string): Promise<Graph | null> {
     if (!own || !arts.has(own)) continue;
     const kind = relationKind(r.type, r.scope, !!r.incoming);
     const from = `a:${own}`;
-    if (r.o_source === "ordin") { // 자치법규는 조문마다 한 묶음(표준조례 묶음 방침)
+    // 자치법규는 조문마다 한 묶음(표준조례 묶음 방침). 가운데 둔 문서 자신(자치법규 관계도의 내부 인용)은 묶지 않는다
+    if (r.o_source === "ordin" && !(r.o_law != null && laws.get(r.o_law)?.own)) {
       const k = `${own}|${kind}`;
       const b = ordin.get(k) ?? { own, kind, count: 0, orgs: new Map<string, OrgRef>(), examples: [] };
       b.count += 1;
@@ -121,7 +135,7 @@ export async function buildGraph(name: string): Promise<Graph | null> {
     } else target = `l:${r.o_law}`; // 법령 단위 관계
     if (r.o_law != null && !laws.has(r.o_law)) {
       laws.set(r.o_law, { id: r.o_law, name: r.o_name ?? "", own: false, source: r.o_source ?? "",
-        authority: r.o_authority ?? "", kind: r.o_kind ?? "" });
+        authority: r.o_authority ?? "", kind: r.o_kind ?? "", ...(r.o_sid ? { sid: r.o_sid } : {}) });
     }
     edges.push({ from, to: target, kind, necessity: r.necessity, method: r.method, note: r.note, text: r.dst_text,
       evidence: (r.evidence ?? "").slice(0, 400) }); // DB 근거는 최대 300자(위임·동반개정). 200자에서 잘려 사유 칸이 잘렸다
@@ -144,5 +158,5 @@ export async function buildGraph(name: string): Promise<Graph | null> {
     if (arts.has(`${r.law}:${r.key}`)) (pending[`a:${r.law}:${r.key}`] ??= []).push(item);
     else if (!r.deleted) pending_new.push({ law: r.law, key: r.key, label: joLabel(r.jo, r.branch, r.key), title: r.title ?? "", ...item });
   }
-  return { system: baseName(name), cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles, pending, pending_new };
+  return { system, cut_marked: true, laws: [...laws.values()], articles, others, edges, ordin_bundles, pending, pending_new };
 }

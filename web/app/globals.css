@@ -93,6 +93,17 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .search-opts select { font: inherit; font-size: .95rem; color: var(--ink); background: var(--panel); padding: 6px 10px;
   border: 1px solid var(--line); border-radius: 6px; max-width: 14rem; }
 .home-body .more { text-align: center; margin: 18px 0 0; }
+/* 검색 대상 탭: 법령 / 행정규칙 / 자치법규(2026-11-20) */
+.src-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 28px 0 0; border-bottom: 2px solid var(--line); }
+.src-tabs a { display: flex; align-items: baseline; gap: 6px; padding: 10px 16px 9px; border: 1px solid var(--line); border-bottom: 0;
+  border-radius: 8px 8px 0 0; color: var(--ink); text-decoration: none; background: var(--panel); margin-bottom: -2px; }
+.src-tabs a b { font-size: 1.05rem; }
+.src-tabs a .n { font-variant-numeric: tabular-nums; color: var(--muted); }
+.src-tabs a small { color: var(--muted); font-size: .8rem; }
+.src-tabs a[aria-current="page"] { border-color: var(--accent); border-top-width: 3px; border-bottom: 2px solid var(--panel); }
+.src-tabs a[aria-current="page"] .n { color: var(--accent); font-weight: 700; }
+@media (max-width: 560px) { .src-tabs a small { display: none; } .src-tabs a { padding: 8px 10px; } }
+.doc-kind { background: var(--accent); align-self: center; }
 .home-body .more .btn { font-size: 1rem; padding: 10px 22px; }
 .home-body .hint { font-size: 1.05rem; }
 .kinds { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }

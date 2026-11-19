@@ -33,6 +33,43 @@ export async function authorities(): Promise<string[]> {
   return rows.map((r) => r.authority);
 }
 
+// 행정규칙(훈령·예규·고시 등)·자치법규(조례·규칙 등) 검색(2026-11-20 사용자 요청). 법령과 달리 문서 하나가 관계도 하나다
+export type DocSource = "admrul" | "ordin";
+export type DocHit = { name: string; sid: string; kind: string; authority: string; promulgated: string | null; effective: string | null };
+// all: 이름이 맞는 전체(탭 숫자), total: 종류·기관 거르기 뒤 건수
+export type DocResult = { all: number; total: number; hits: DocHit[]; kinds: [string, number][]; orgs: [string, number][] };
+const DOC_ORDER: Record<SortKey, string> = {
+  rel: "length(name), name", name: "name", "name-desc": "name desc",
+  prom: "promulgated_at desc nulls last, name", "prom-asc": "promulgated_at nulls last, name",
+  eff: "effective_at desc nulls last, name", "eff-asc": "effective_at nulls last, name",
+};
+export async function searchDocs(term: string, source: DocSource, sort: SortKey, kind: string, org: string, limit: number): Promise<DocResult> {
+  const t = term.trim();
+  if (!t) return { all: 0, total: 0, hits: [], kinds: [], orgs: [] };
+  const like = likeOf(t);
+  const match = `status = '현행' and source = $1 and replace(name, ' ', '') like $2`;
+  // 종류·기관 선택 상자는 이름이 맞는 문서 전체 기준(지금 고른 거르기와 무관)으로 센다
+  const [facets, hits] = await Promise.all([
+    q<{ kind: string; authority: string; n: number }>(
+      `select coalesce(kind, '') as kind, coalesce(authority, '') as authority, count(*)::int as n from laws where ${match} group by 1, 2`,
+      [source, like]),
+    q<DocHit & { total: number }>(
+      `select name, source_id as sid, coalesce(kind, '') as kind, coalesce(authority, '') as authority,
+              to_char(promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(effective_at, 'YYYY-MM-DD') as effective,
+              count(*) over ()::int as total
+       from laws where ${match} and ($3 = '' or kind = $3) and ($4 = '' or authority = $4)
+       order by ${DOC_ORDER[sort]} limit $5`,
+      [source, like, kind, org, limit]),
+  ]);
+  const sum = (k: "kind" | "authority") => {
+    const m = new Map<string, number>();
+    facets.forEach((f) => { if (f[k]) m.set(f[k], (m.get(f[k]) ?? 0) + f.n); });
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
+  };
+  return { all: facets.reduce((s, f) => s + f.n, 0), total: hits[0]?.total ?? 0, hits, kinds: sum("kind"),
+           orgs: sum("authority").sort((a, b) => a[0].localeCompare(b[0], "ko")) };
+}
+
 // 현행본이 없는 시행예정 법령(새로 만들어져 아직 시행 전). 관계도가 없어 검색 결과 아래에 이름·시행일만 안내한다
 export type PendingLaw = { name: string; authority: string; effective: string };
 export async function searchPending(term: string): Promise<PendingLaw[]> {

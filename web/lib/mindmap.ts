@@ -492,11 +492,14 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as any)[c]);
   }
   const tag = (k: string) => `<span class="tag" style="background:var(--${KIND_COLOR[k] || "e-internal"})">${esc(k)}</span>`;
-  // 다른 법령 체계의 조문이면 그 체계 관계도로 가는 주소(법률·시행령·시행규칙만)
+  // 다른 법령 체계의 조문이면 그 체계 관계도로, 행정규칙·자치법규면 그 문서 관계도로 가는 주소(문서ID가 있는 데이터만)
   const lawLink = (lid: number, key?: string) => {
     const l = LAWS[lid];
-    if (!l || l.own || l.source !== "law") return "";
-    return `/law/${encodeURIComponent(baseName(l.name))}` + (key ? `#a-${lid}-${key}` : "");
+    if (!l || l.own) return "";
+    const hash = key ? `#a-${lid}-${key}` : "";
+    if (l.source === "law") return `/law/${encodeURIComponent(baseName(l.name))}` + hash;
+    if ((l.source === "admrul" || l.source === "ordin") && l.sid) return `/doc/${l.source}/${l.sid}` + hash;
+    return "";
   };
   // ── 사유 칸(2026-11-20 사용자 "잘리고 직관적으로 이해하기 어렵다") ──────────────────────────
   // 같은 상대 조문·같은 종류는 한 묶음으로, 방향은 문장으로, 근거는 잘린 조각 대신 그 조문 전문에서 문장 전체를 찾아 보인다

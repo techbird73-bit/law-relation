@@ -14,7 +14,7 @@ REL_SQL = """
 select a.id, r.type, r.scope, r.granularity, r.necessity, r.method, r.dst_note, r.dst_text,
        coalesce(r.rationale, r.evidence), {incoming},
        oa.id, oa.article_key, oa.jo_no, oa.jo_branch, oa.title, left(oa.content, {snip}), length(oa.content) > {snip},
-       ol.id, ol.name, ol.source, ol.authority, ol.kind
+       ol.id, ol.name, ol.source, ol.authority, ol.kind, ol.source_id
 from relations r
 join articles a on a.id = r.{mine}
 left join articles oa on oa.id = r.{other}
@@ -22,7 +22,7 @@ left join laws ol on ol.id = {other_law}
 where a.law_id = any(%s)
 """
 COLS = ("mine", "type", "scope", "granularity", "necessity", "method", "note", "dst_text", "evidence", "incoming",
-        "o_id", "o_key", "o_jo", "o_branch", "o_title", "o_text", "o_cut", "o_law", "o_name", "o_source", "o_authority", "o_kind")
+        "o_id", "o_key", "o_jo", "o_branch", "o_title", "o_text", "o_cut", "o_law", "o_name", "o_source", "o_authority", "o_kind", "o_sid")
 
 
 SNIP_PENDING = 1500  # 시행예정 본문 미리보기 글자 수
@@ -120,7 +120,7 @@ def build(conn, name: str) -> dict:
             target = f"l:{r['o_law']}"  # 법령 단위 관계
         if r["o_law"] is not None and r["o_law"] not in laws:
             laws[r["o_law"]] = {"id": r["o_law"], "name": r["o_name"], "own": False, "source": r["o_source"],
-                                "authority": r["o_authority"], "kind": r["o_kind"]}
+                                "authority": r["o_authority"], "kind": r["o_kind"], "sid": r["o_sid"]}  # sid: 행정규칙·자치법규 관계도 주소
         edges.append({"from": f"a:{own[0]}:{own[1]}", "to": target, "kind": kind, "necessity": r["necessity"],
                       "method": r["method"], "note": r["note"], "text": r["dst_text"],
                       "evidence": (r["evidence"] or "")[:400]})  # 웹 graph.ts와 같게(DB 최대 300자)

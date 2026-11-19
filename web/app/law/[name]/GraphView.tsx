@@ -1,9 +1,11 @@
 "use client";
-// 법령 체계 관계도 화면: API에서 데이터를 받아 마인드맵·조문 목록·상세 패널을 그린다
+// 관계도 화면(법령 체계, 또는 행정규칙·자치법규 문서 하나): API에서 데이터를 받아 마인드맵·조문 목록·상세 패널을 그린다
 import { useEffect, useRef, useState } from "react";
 import type { Graph } from "@/lib/graph";
 
-export default function GraphView({ name }: { name: string }) {
+// api를 주면 그 질의로 받는다(행정규칙·자치법규: doc=출처:문서ID). 연관법령카드(엑셀)는 법령 체계만 만든다
+export default function GraphView({ name, api, kindLabel }: { name: string; api?: string; kindLabel?: string }) {
+  const query = api ?? `name=${encodeURIComponent(name)}`;
   const root = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ok" | string>("loading");
 
@@ -13,7 +15,7 @@ export default function GraphView({ name }: { name: string }) {
     setState("loading");
     (async () => {
       try {
-        const res = await fetch(`/api/graph?name=${encodeURIComponent(name)}`);
+        const res = await fetch(`/api/graph?${query}`);
         const body = await res.json();
         if (!res.ok) throw new Error(body.error || `불러오기 실패(${res.status})`);
         const { mount } = await import("@/lib/mindmap");
@@ -25,7 +27,7 @@ export default function GraphView({ name }: { name: string }) {
       }
     })();
     return () => { alive = false; dispose?.(); };
-  }, [name]);
+  }, [query]);
 
   return (
     <div className="graph-page" ref={root}>
@@ -34,7 +36,8 @@ export default function GraphView({ name }: { name: string }) {
         {/* summary는 mount()가 채운다. React가 다시 그려도 덮어쓰지 않게 상태 문구는 따로 둔다 */}
         <span className="sub" id="summary"></span>
         {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
-        <a className="btn card-dl" href={`/api/card?name=${encodeURIComponent(name)}`} download
+        {kindLabel && <span className="tag doc-kind">{kindLabel}</span>}
+        {!api && <a className="btn card-dl" href={`/api/card?name=${encodeURIComponent(name)}`} download
           title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">
           {/* 표 문서 위에 아래 화살표: 엑셀 파일을 내려받는다는 뜻 */}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -44,12 +47,12 @@ export default function GraphView({ name }: { name: string }) {
           </svg>
           연관법령카드 내려받기
           <span className="tag">XLSX</span>
-        </a>
+        </a>}
         {state !== "ok" && (
           <span className="sub" role="status">{state === "loading" ? "관계를 불러오는 중입니다… 관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." : state}</span>
         )}
         <form action="/" className="searchform mini" role="search">
-          <input name="q" type="search" placeholder="다른 법령 찾기(이름·약칭)" aria-label="법령 이름이나 약칭" />
+          <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
           <button type="submit" className="btn">찾기</button>
         </form>
       </header>

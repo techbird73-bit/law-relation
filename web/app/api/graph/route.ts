@@ -2,7 +2,7 @@
 import { gunzipSync } from "node:zlib";
 import { NextRequest, NextResponse } from "next/server";
 import { q } from "@/lib/db";
-import { buildGraph } from "@/lib/graph";
+import { buildDocGraph, buildGraph } from "@/lib/graph";
 import { baseName } from "@/lib/labels";
 
 export const runtime = "nodejs";
@@ -11,6 +11,13 @@ export const maxDuration = 60;
 const CACHE = "public, s-maxage=86400, stale-while-revalidate=604800";
 
 export async function GET(req: NextRequest) {
+  // 행정규칙·자치법규 문서 하나: ?doc=admrul:문서ID 또는 ordin:문서ID(미리 만든 저장분 없이 그 자리에서 만든다)
+  const doc = /^(admrul|ordin):(\d{1,20})$/.exec(req.nextUrl.searchParams.get("doc") ?? "");
+  if (doc) {
+    const g = await buildDocGraph(doc[1] as "admrul" | "ordin", doc[2]);
+    if (!g) return NextResponse.json({ error: "현행 행정규칙·자치법규에서 찾지 못했습니다" }, { status: 404 });
+    return NextResponse.json(g, { headers: { "Cache-Control": CACHE, "X-Graph-Source": "live" } });
+  }
   const name = (req.nextUrl.searchParams.get("name") ?? "").trim();
   if (!name || name.length > 100) return NextResponse.json({ error: "법령 이름이 필요합니다" }, { status: 400 });
 

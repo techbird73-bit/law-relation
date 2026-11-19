@@ -1,6 +1,6 @@
-// 첫 화면: LawWeave 표어와 검색. 법령 이름·약칭으로 찾아 체계(법률·시행령·시행규칙) 관계도로 들어간다
+// 첫 화면: LawWeave 표어와 검색. 법령(체계)·행정규칙·자치법규를 이름으로 찾아 관계도로 들어간다
 import Link from "next/link";
-import { authorities, searchPending, searchSystems } from "@/lib/search";
+import { authorities, searchDocs, searchPending, searchSystems, type DocResult } from "@/lib/search";
 import { isSort } from "@/lib/searchSort";
 import { LogoMark, Wordmark } from "./Logo";
 import SearchOptions from "./SearchOptions";
@@ -31,7 +31,14 @@ const PAGE = 60;
 // 같은 이름이 주소에 여러 번 오면(?q=a&q=b) 배열이 되므로 문자열 하나로 맞춘다
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-type Params = Record<"q" | "sort" | "org" | "n", string | string[] | undefined>;
+type Params = Record<"q" | "t" | "sort" | "kind" | "org" | "n", string | string[] | undefined>;
+
+// 검색 결과 탭(2026-11-20 사용자: 행정규칙은 훈령·예규·고시 등, 자치법규는 조례·규칙 등으로 서로 별개)
+type Tab = "law" | "admrul" | "ordin";
+const TABS: [Tab, string, string][] = [
+  ["law", "법령", "법률·시행령·시행규칙"], ["admrul", "행정규칙", "훈령·예규·고시 등"], ["ordin", "자치법규", "조례·규칙 등"],
+];
+const EMPTY: DocResult = { all: 0, total: 0, hits: [], kinds: [], orgs: [] };
 
 export default async function Home({ searchParams }: { searchParams: Promise<Partial<Params>> }) {
   const sp = await searchParams;
@@ -39,10 +46,25 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const sortParam = one(sp.sort);
   const sort = isSort(sortParam) ? sortParam : "rel";
   const org = one(sp.org);
+  const kind = one(sp.kind);
+  const tParam = one(sp.t);
+  const asked = TABS.some(([k]) => k === tParam) ? (tParam as Tab) : null;
   const n = Math.max(PAGE, Math.floor(Number(one(sp.n)) / PAGE) * PAGE || PAGE);
-  const [all, orgs, pending] = q ? await Promise.all([searchSystems(q, sort, org), authorities(), searchPending(q)]) : [[], [], []];
+  // 거르기(종류·기관)는 고른 탭에만 적용한다. 탭을 고르지 않았으면 법령, 법령이 없으면 결과가 있는 첫 탭
+  const f = (k: Tab) => (asked ?? "law") === k;
+  const [all, orgs, pending, adm, ord] = q
+    ? await Promise.all([searchSystems(q, sort, f("law") ? org : ""), authorities(), searchPending(q),
+        searchDocs(q, "admrul", sort, f("admrul") ? kind : "", f("admrul") ? org : "", n),
+        searchDocs(q, "ordin", sort, f("ordin") ? kind : "", f("ordin") ? org : "", n)])
+    : [[], [], [], EMPTY, EMPTY];
+  const t: Tab = asked ?? (all.length || !q ? "law" : adm.all ? "admrul" : ord.all ? "ordin" : "law");
+  const doc = t === "admrul" ? adm : t === "ordin" ? ord : null;
+  const counts: Record<Tab, number> = { law: all.length, admrul: adm.all, ordin: ord.all };
   const hits = all.slice(0, n);
-  const more = new URLSearchParams({ q, ...(sort !== "rel" && { sort }), ...(org && { org }), n: String(n + PAGE) });
+  const shown = doc ? doc.hits.length : hits.length, total = doc ? doc.total : all.length;
+  const more = new URLSearchParams({ q, ...(t !== "law" && { t }), ...(sort !== "rel" && { sort }), ...(kind && t !== "law" && { kind }),
+    ...(org && { org }), n: String(n + PAGE) });
+  const tabHref = (k: Tab) => `/?${new URLSearchParams({ q, ...(k !== "law" && { t: k }) })}`;
   return (
     <main className="home">
       <section className="hero">
@@ -57,7 +79,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
         <h1>대한민국 법령·규칙을<br /><em>한 폭으로 엮다.</em></h1>
         <p className="hero-sub">조문 하나를 고칠 때 함께 살펴야 할 조문을 인용·위임·특례·유사제도·개념차용까지 관계도로 한눈에 보여 줍니다.</p>
         <form action="/" className="searchform hero-search" role="search">
-          <input name="q" type="search" defaultValue={q} placeholder="법령 이름이나 약칭 (예: 주민등록법, 정보통신망법)" aria-label="법령 이름이나 약칭" autoFocus />
+          {t !== "law" && <input type="hidden" name="t" value={t} />}
+          <input name="q" type="search" defaultValue={q} placeholder="법령·행정규칙·자치법규 이름 (예: 주민등록법, 감리세부기준, 주차장 조례)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" autoFocus />
           <button type="submit" className="btn">찾기</button>
         </form>
         {!q && (
@@ -72,15 +95,28 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       </section>
       <div className="home-body">
         {q && (
+          <nav className="src-tabs" aria-label="검색 대상">
+            {TABS.map(([k, label, sub]) => (
+              <Link key={k} href={tabHref(k)} aria-current={t === k ? "page" : undefined}>
+                <b>{label}</b> <span className="n">{counts[k].toLocaleString()}</span><small>{sub}</small>
+              </Link>
+            ))}
+          </nav>
+        )}
+        {q && (
           <div className="search-head">
             <h2 className="sec-title">
-              “{q}” 검색 결과 <span>{all.length ? `전체 ${all.length.toLocaleString()}개 체계 중 1~${hits.length}` : "0개"}</span>
+              “{q}” {TABS.find(([k]) => k === t)![1]} 검색 결과{" "}
+              <span>{total ? `전체 ${total.toLocaleString()}${t === "law" ? "개 체계" : "건"} 중 1~${shown}` : "0개"}</span>
             </h2>
-            <SearchOptions q={q} sort={sort} org={org} orgs={orgs} />
+            {t === "law"
+              ? <SearchOptions q={q} t={t} sort={sort} org={org} orgs={orgs} orgLabel="소관부처" />
+              : <SearchOptions q={q} t={t} sort={sort} org={org} orgs={doc!.orgs.map(([o]) => o)} orgLabel={t === "ordin" ? "지자체" : "소관부처"}
+                  kind={kind} kinds={doc!.kinds} />}
           </div>
         )}
-        {q && !hits.length && <p className="hint">“{q}”이(가) 들어간 현행 법령이 {org ? `${org} 소관에는 ` : ""}없습니다.</p>}
-        {hits.length > 0 && (
+        {q && !shown && <p className="hint">“{q}”이(가) 들어간 현행 {TABS.find(([k]) => k === t)![1]}이(가) {org ? `${org}에는 ` : ""}없습니다.</p>}
+        {!doc && hits.length > 0 && (
           <ul className="hits">
             {hits.map((h) => (
               <li key={h.base}>
@@ -95,12 +131,27 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
             ))}
           </ul>
         )}
-        {all.length > hits.length && (
+        {doc && doc.hits.length > 0 && (
+          <ul className="hits">
+            {doc.hits.map((h) => (
+              <li key={h.sid}>
+                <Link href={`/doc/${t}/${h.sid}`}>{h.name}</Link>
+                <span className="sub">{h.kind}{h.kind && h.authority && " · "}{h.authority}</span>
+                <span className="sub dates">
+                  {h.promulgated && <>{t === "admrul" ? "발령" : "공포"} {h.promulgated}</>}
+                  {h.promulgated && h.effective && " · "}
+                  {h.effective && <>시행 {h.effective}</>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {total > shown && (
           <p className="more">
-            <Link href={`/?${more}`} scroll={false} className="btn">더 보기 ({(all.length - hits.length).toLocaleString()}개 남음)</Link>
+            <Link href={`/?${more}`} scroll={false} className="btn">더 보기 ({(total - shown).toLocaleString()}개 남음)</Link>
           </p>
         )}
-        {pending.length > 0 && (
+        {t === "law" && pending.length > 0 && (
           <section className="pend-laws">
             <h3><span className="pend">시행예정</span>아직 시행 전인 새 법령 {pending.length.toLocaleString()}개</h3>
             <p className="hint">공포됐지만 시행 전이라 관계도는 아직 없습니다. 시행되면 관계도에 들어갑니다.</p>
@@ -123,7 +174,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
         </ul>
         <h2 className="sec-title">이렇게 씁니다</h2>
         <ol className="steps">
-          <li><b>법령 찾기</b><p>법령 이름이나 약칭을 넣으면 법률·시행령·시행규칙을 한 체계로 묶어 보여 줍니다.</p></li>
+          <li><b>찾기</b><p>이름이나 약칭을 넣으면 법령은 법률·시행령·시행규칙을 한 체계로 묶고, 행정규칙·자치법규는 문서별로 보여 줍니다.</p></li>
           <li><b>조문 고르기</b><p>왼쪽 목록에서 조문을 고르면 그 조문을 가운데 둔 관계도가 펼쳐집니다.</p></li>
           <li><b>사유 확인</b><p>관계도에서 조문을 누르면 두 조문의 본문과 이어진 사유를 나란히 볼 수 있습니다.</p></li>
         </ol>
