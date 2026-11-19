@@ -4,7 +4,7 @@ name: 매일 갱신
 
 on:
   schedule:
-    - cron: "17 18 * * *"   # 매일 한국시각 03:17 (UTC 18:17, 정각 혼잡 회피)
+    - cron: "0 18 * * *"    # 매일 한국시각 03:00 (UTC 18:00, 2026-11-19 사용자 요청. 정각은 GitHub 혼잡으로 늦게 시작될 수 있다)
   workflow_dispatch:
     inputs:
       sources:
