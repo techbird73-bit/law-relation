@@ -1,0 +1,40 @@
+# 매일 09:00(한국시각) 갱신 지연·사이트 응답·AI 사용액을 확인하고, 문제가 있으면 이슈를 열어 알린다(8-2)
+name: 아침 감시
+
+on:
+  schedule:
+    - cron: "0 0 * * *"   # 한국시각 09:00
+  workflow_dispatch:
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 라이브러리 설치
+        run: pip install "psycopg[binary]>=3.2"
+      - name: 확인
+        run: python pipeline/watch.py | tee watch.txt
+        shell: bash -o pipefail {0}
+      - name: 문제 알림
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="아침 감시 경고 $(TZ=Asia/Seoul date +%Y-%m-%d)"
+          body="$(grep '^문제:' watch.txt 2>/dev/null || echo '감시 실행 자체가 실패했습니다')
+
+          실행 기록: $RUN_URL"
+          num=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
