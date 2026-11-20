@@ -33,3 +33,11 @@ export function systemNames(name: string): string[] {
   const base = baseName(name);
   return [base, `${base} 시행령`, `${base} 시행규칙`];
 }
+
+// 법령인데 이름이 지자체 이름으로 시작하고 자치법규처럼 '규칙'·'조례'로 끝나 자치법규로 오해하기 쉬운 것(2026-11-21 사용자 지적:
+// 「제주특별자치도 주민소환관리규칙」은 중앙선거관리위원회규칙). 이런 법령만 이름 뒤에 종류를 붙인다. 다른 법령에는 붙이지 않는다
+const WIDE_PREFIX = /^(서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원특별자치도|강원도|충청북도|충청남도|전북특별자치도|전라북도|전라남도|전남광주통합특별시|경상북도|경상남도|제주특별자치도|충청광역연합)/;
+export function misleadingKind(source: string, name: string, kind?: string): string {
+  if (source !== "law" || !kind || !WIDE_PREFIX.test(name) || !/(규칙|조례)$/.test(name)) return "";
+  return kind;
+}

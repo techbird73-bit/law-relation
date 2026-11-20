@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import cytoscape from "cytoscape";
 import type { Graph, Pending } from "./graph";
-import { baseName } from "./labels";
+import { baseName, misleadingKind } from "./labels";
 import { kindNo } from "./cardRows";
 import { TAB_HELP } from "./tabHelp";
 import { highlight } from "./highlight";
@@ -45,7 +45,13 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const edgeCount = (es: Graph["edges"]) => relUnits(es).reduce((s, [, n]) => s + n, 0);
 
   const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
-  const lawName = (id: number) => (LAWS[id] || {}).name || "";
+  // 자치법규로 오해하기 쉬운 법령(지자체 이름 + 규칙·조례로 끝나는 법령)만 이름 뒤에 종류를 붙인다(labels.ts misleadingKind)
+  const lawName = (id: number) => {
+    const l = LAWS[id];
+    if (!l) return "";
+    const k = misleadingKind(l.source, l.name, l.kind);
+    return k ? `${l.name} (${k})` : l.name;
+  };
   const artName = (id: string | null) => {
     const a = id ? D.articles[id] || D.others[id] : null;
     if (a) return `${a.label}${a.title ? "(" + a.title + ")" : ""}`;
