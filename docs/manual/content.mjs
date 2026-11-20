@@ -3,7 +3,7 @@ export const META = {
   title: "KorLawWeave 로위브 사용자 매뉴얼",
   sub: "조문 하나를 고칠 때 함께 살펴야 할 조문을 한눈에",
   date: "2026년 11월 20일 서비스 화면 기준",
-  url: "https://law-relation.vercel.app",
+  url: "https://kor-lawweave.app",
 };
 
 // 블록 종류
@@ -30,7 +30,7 @@ export const BLOCKS = [
     t: "text", title: "쓰기 전에 알아 두세요",
     lead: "회원가입이나 설치 없이 인터넷 주소만 열면 바로 쓸 수 있습니다.",
     items: [
-      { h: "접속 주소", d: "https://law-relation.vercel.app 을 인터넷 브라우저 주소창에 입력합니다. 즐겨찾기에 넣어 두면 편합니다." },
+      { h: "접속 주소", d: "https://kor-lawweave.app 을 인터넷 브라우저 주소창에 입력합니다. 즐겨찾기에 넣어 두면 편합니다." },
       { h: "권장 환경", d: "PC의 Chrome 또는 Microsoft Edge 최신 버전, 가로 1,600픽셀 이상 화면을 권장합니다. 관계도가 넓어 휴대폰보다는 PC가 보기 좋습니다." },
       { h: "자료 출처와 갱신", d: "법제처 국가법령정보 공동활용 자료를 매일 새벽 3시에 자동으로 받아 갱신합니다. 현재 시행 중인 현행 법령이 기준입니다." },
       { h: "비용과 로그인", d: "무료이며 회원가입·로그인이 없습니다. 이름, 연락처 같은 개인정보를 받지 않습니다." },

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import lawapi
 
 KST = timezone(timedelta(hours=9))
-SITE = "https://law-relation.vercel.app"
+SITE = "https://kor-lawweave.app"  # 2026-11-21 새 도메인. 도메인·인증서 문제까지 함께 감시한다
 STALE_HOURS = 36      # 매일 갱신 완료가 이보다 오래되면 경고(실행이 아예 안 된 날도 잡는다)
 TIMEOUT = 10          # 화면·API 응답 한도(초)
 AI_CAP = 20.0         # 월 AI 상한(달러), daily_update.AI_CAP과 같게

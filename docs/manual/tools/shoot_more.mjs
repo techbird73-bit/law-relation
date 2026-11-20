@@ -1,6 +1,6 @@
 // 매뉴얼 캡처 3: 여러 지자체 자치법규 묶음, 시행예정 조문 비교(근로기준법), 행정규칙·자치법규 문서 관계도
 import { launch } from "./cdp.mjs";
-const B = "https://law-relation.vercel.app";
+const B = "https://kor-lawweave.app";
 const p = await launch({ width: 1920, height: 1080, scale: 1.5 });
 const R = (sel, text) => p.rect(sel, text);
 const box = (r, n, pad = 0) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n });

@@ -1,6 +1,6 @@
 // 매뉴얼 캡처 1: 첫 화면과 검색 화면
 import { launch } from "./cdp.mjs";
-const B = "https://law-relation.vercel.app";
+const B = "https://kor-lawweave.app";
 const p = await launch({ width: 1920, height: 1080, scale: 1.5 });
 const R = (sel, text) => p.rect(sel, text);
 const box = (r, n, pad = 0) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n });
