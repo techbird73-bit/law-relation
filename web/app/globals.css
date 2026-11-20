@@ -330,15 +330,14 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .loader-mark .r1 { stroke: var(--e-cite); stroke-dasharray: 90 240; animation: loader-spin 1.6s linear infinite; }
 .loader-mark .r2 { stroke: var(--e-deleg); stroke-dasharray: 70 210; animation: loader-spin 2.1s linear infinite reverse; }
 .loader-mark .r3 { stroke: var(--ordin); stroke-dasharray: 50 180; animation: loader-spin 2.7s linear infinite; }
-.loader-mark .scale { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.loader-mark .scale circle { fill: var(--ink); stroke: none; }
-.loader-mark .beam { transform-origin: 60px 44px; animation: loader-tilt 1.8s ease-in-out infinite; }
+.loader-mark .book { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.loader-mark .book .page { stroke: var(--accent); fill: var(--panel); transform-origin: 60px 60px; animation: loader-flip 1.8s ease-in-out infinite; }
 .loader-label { margin: 6px 0 0; font-family: var(--font-law); font-weight: 700; font-size: 1.05rem; }
 .loader-sub { margin: 0; color: var(--muted); font-size: .85rem; }
 @keyframes loader-spin { to { transform: rotate(360deg); } }
-@keyframes loader-tilt { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
+@keyframes loader-flip { 0%, 15% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 85%, 100% { transform: scaleX(1); } }
 @keyframes loader-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .loader-mark .ring, .loader-mark .beam, .loader-overlay { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .loader-mark .ring, .loader-mark .book .page, .loader-overlay { animation: none; } }
 /* 본문 조문이 없는 문서 안내 */
 .empty-doc { max-width: 720px; padding: 20px 24px; }
 .empty-doc h2 { font-family: var(--font-head); font-size: 1.1rem; margin: 0 0 8px; }
