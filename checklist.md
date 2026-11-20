@@ -122,6 +122,9 @@
   - [ ] 7-3 월 1회 전체 재계산(규칙 관계만, 달라진 행만 반영)
   - [x] 8-3 운영 대시보드 /admin(run_log 표·매일 갱신 기록·Basic 인증, 11-20)
   - [ ] Vercel에 ADMIN_PASSWORD 넣기(사용자)
+  - [x] 7-1·7-2 개칭 별칭으로 옛 이름 인용 잇기(매일 갱신·재계산 공용, 미수록 28,503→18,297)
+  - [x] 7-3 월간 전체 재계산 시험·적용 모드, 첫 적용(11-21, 넣음 15,574·지움 10,247)
+  - [ ] 7-3 월 1회 GitHub Actions 워크플로(--state db --monthly --apply, 매일 갱신과 같은 concurrency group)
   - [ ] 8-4 검토 큐(사용 대상 결정 필요)
   - [x] 새 도메인 https://kor-lawweave.app 연결 확인(11-21, Vercel Pro 첫해 무료 도메인). 아침 감시·매뉴얼 주소 변경
   - [ ] www.kor-lawweave.app 을 Vercel 프로젝트에 추가(지금은 인증서 없음, 사용자)
