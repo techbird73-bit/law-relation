@@ -1,0 +1,116 @@
+# 법령 부칙의 "「옛 이름」을 「새 이름」으로 한다"에서 개칭 별칭표(옛 이름 → 현행 법령)를 만드는 스크립트(7-1)
+import argparse
+import gzip
+import json
+import re
+from collections import defaultdict
+
+from build_relations import PARSED, norm
+
+OUT = PARSED / "aliases.json"
+DOMINANT = 5
+HEAD = re.compile(r"^\s*부칙\s*\(([^)]+)\)")
+# 제4조제1항 중 "「A」"을 각각 "「B」"으로 한다. 따옴표 안 첫 「」만 본다(뒤에 붙은 '에 따른 ○○특별회계' 같은 말은 무시)
+SWAP = re.compile(r'"[^"「]*「([^」]+)」[^"]*"\s*[을를]\s*(?:각각\s*)?"[^"「]*「([^」]+)」[^"]*"\s*(?:으)?로\s*한다')
+
+
+DECREE = re.compile(r"\s*시행(령|규칙)$")
+
+
+def base(name: str) -> str:
+    return norm(DECREE.sub("", name))
+
+
+def renames(text: str, own: str) -> list[tuple[str, str]]:
+    """부칙 하나에서 (옛 이름, 새 이름). 부칙을 낸 법(머리의 괄호, 없으면 이 문서 own)과 새 이름이 같은 체계일 때만
+    개칭으로 본다(법률이 바뀌면 시행령 부칙이 따라 고치기도 한다). 다른 법이 인용을 바꾼 것(폐지된 법 대신 다른 법을
+    가리키게 한 것 등)은 개칭이 아니라서 뺀다."""
+    head = HEAD.match(text)
+    me = base(head.group(1) if head else own)
+    return [(a.strip(), b.strip()) for a, b in SWAP.findall(text)
+            if base(b) == me and norm(a) != norm(b) and level(a) == level(b)]
+
+
+def level(name: str) -> str:
+    """법률·시행령·시행규칙 단계. 개칭은 같은 단계끼리만 본다(시행령 인용을 다른 법률로 바꾼 것은 조문 이관이다)."""
+    m = DECREE.search(name)
+    return m.group(1) if m else ""
+
+
+def build(docs: list[dict]) -> tuple[list[dict], list[dict]]:
+    """반환: (쓸 별칭, 갈라져서 쓰지 않는 옛 이름). docs는 현행 법령 파싱 결과."""
+    current = {}
+    for d in docs:
+        current[norm(d["law"]["법령명"])] = d["law"]
+        if d["law"].get("약칭"):
+            current.setdefault(norm(d["law"]["약칭"]), d["law"])
+    edges = defaultdict(lambda: defaultdict(list))   # 옛 열쇠 → 새 열쇠 → 근거
+    names = {}
+    for d in docs:
+        for b in d["addenda"]:
+            for a, n in renames(b["내용"], d["law"]["법령명"]):
+                names.setdefault(norm(a), a)
+                names.setdefault(norm(n), n)
+                edges[norm(a)][norm(n)].append(f"{d['law']['법령명']} 부칙({b['공포일자']})")
+
+    # 한 옛 이름이 여러 새 이름으로 바뀐 경우, 근거가 한쪽으로 크게 쏠리면(DOMINANT배 이상) 그쪽만 남긴다.
+    # 예: 수질 및 수생태계 보전에 관한 법률 → 물환경보전법 548, 환경오염시설법 14(일부 조문만 옮겨 감).
+    # 문화재보호법(72:20:20…)·부동산 가격공시 및 감정평가법(260:139)처럼 정말 나뉜 것은 그대로 갈라짐으로 둔다
+    for old, outs in edges.items():
+        top = sorted(outs.items(), key=lambda kv: -len(kv[1]))
+        if len(top) > 1 and len(top[0][1]) >= DOMINANT * len(top[1][1]):
+            edges[old] = defaultdict(list, {top[0][0]: top[0][1]})
+
+    def resolve(key: str, seen=()) -> set[str]:
+        """옛 이름을 따라가 현행 이름에 닿을 때까지(개칭이 여러 번이면 사슬)."""
+        if key in current:
+            return {key}
+        out = set()
+        for nxt in edges.get(key, {}):
+            if nxt not in seen:
+                out |= resolve(nxt, seen + (key,))
+        return out
+
+    # 법률이 개칭되면 그 시행령·시행규칙도 따라 바뀐다. 옛 이름 + 시행령 → 새 이름 + 시행령(현행에 있을 때만)
+    # 옛 법률이 지금도 현행이면(일부 조문만 다른 법으로 옮긴 것) 따르지 않는다. 법률이 나뉘었으면 시행령도 후보가 여럿이 돼 갈라짐으로 남는다
+    derived = defaultdict(lambda: defaultdict(list))
+    for old in list(edges):
+        if old in current:
+            continue
+        for end in resolve(old):   # 사슬(옛 → 중간 → 현행)이면 마지막 현행 이름의 시행령
+            new_name = current[end]["법령명"]
+            for suffix in (" 시행령", " 시행규칙"):
+                o, n = norm(names[old] + suffix), norm(new_name + suffix)
+                if n in current and o not in edges:
+                    names.setdefault(o, names[old] + suffix)
+                    derived[o][n].append("법률 개칭에서 따름: " + names[old])
+    edges.update(derived)
+
+    good, split = [], []
+    for old in sorted(edges):
+        if old in current:
+            continue  # 지금도 쓰는 이름(같은 이름을 다시 쓴 경우 포함)은 별칭이 아니다
+        ends = resolve(old)
+        laws = {current[e]["법령ID"]: current[e] for e in ends}
+        ev = sorted({x for v in edges[old].values() for x in v})[:3]
+        if len(laws) == 1:
+            law = next(iter(laws.values()))
+            good.append({"옛 이름": names[old], "법령ID": law["법령ID"], "현행 이름": law["법령명"], "근거": ev})
+        elif laws:
+            split.append({"옛 이름": names[old], "후보": sorted(l["법령명"] for l in laws.values()), "근거": ev})
+    return good, split
+
+
+def main():
+    ap = argparse.ArgumentParser(description="부칙에서 법령 개칭 별칭표를 만든다")
+    ap.add_argument("--out", default=str(OUT))
+    args = ap.parse_args()
+    docs = [json.loads(line) for line in gzip.open(PARSED / "law.jsonl.gz", "rt", encoding="utf-8")]
+    good, split = build(docs)
+    with open(args.out, "w", encoding="utf-8") as f:
+        json.dump({"별칭": good, "갈라짐": split}, f, ensure_ascii=False, indent=1)
+    print(f"별칭 {len(good):,}개, 갈라져서 뺀 옛 이름 {len(split):,}개 → {args.out}")
+
+
+if __name__ == "__main__":
+    main()
