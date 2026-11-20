@@ -7,7 +7,7 @@ import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import lawapi
@@ -40,6 +40,7 @@ def body_key(source: str, item: dict) -> str:
 # 목록 한 쪽이 실패하면 기다렸다 다시 묻는 간격(초). 2026-11-20 03:00 실행이 행정규칙 목록 150쪽에서 DNS 오류 한 번으로
 # 통째로 멈췄다(lawapi.fetch의 재시도는 합쳐 3초뿐). 합쳐 약 9분까지 기다린다
 LIST_RETRY_WAITS = (10, 30, 60, 120, 300)
+LIST_RETRIES: dict[str, int] = {}   # 대상별 목록 재시도 횟수(운영 대시보드에 남긴다)
 
 
 def fetch_page_patient(fetch_page, source, page, waits=LIST_RETRY_WAITS, sleep=time.sleep):
@@ -50,6 +51,7 @@ def fetch_page_patient(fetch_page, source, page, waits=LIST_RETRY_WAITS, sleep=t
             if wait is None:
                 raise
             print(f"  [{SOURCES[source]}] 목록 {page}쪽 실패, {wait}초 뒤 다시: {e}", flush=True)
+            LIST_RETRIES[source] = LIST_RETRIES.get(source, 0) + 1
             sleep(wait)
 
 
@@ -211,20 +213,43 @@ def main():
     def fetch_body(params):
         return lawapi.fetch("lawService.do", params, oc)
 
+    summary = {}
     for source in args.sources.split(","):
         label = SOURCES[source]
+        t_src = time.monotonic()
         print(f"[{label}] 목록 수집")
         items = collect_list(LIST_SOURCE.get(source, source), storage, fetch_page, today, workers=args.workers)
         print(f"[{label}] 목록 {len(items):,}건")
+        summary[f"{label} 목록"] = len(items)
+        summary[f"{label} 목록 분"] = round((time.monotonic() - t_src) / 60, 1)
         if args.phase == "list":
             continue
         stats = collect_bodies(source, items, storage, fetch_body, args.workers, deadline, args.limit,
                                STATE_DIR / f"failed_{source}.jsonl")
         print(f"[{label}] 본문: 저장 {stats['저장']:,}, 건너뜀 {stats['건너뜀']:,}, 실패 {stats['실패']:,}"
               + (" (시간·건수 제한으로 중단, 다시 실행하면 이어서 받음)" if stats["중단"] else ""))
+        for k in ("저장", "건너뜀", "실패"):
+            summary[f"{label} {k}"] = stats[k]
+        if stats["중단"]:
+            summary[f"{label} 중단"] = 1
+        summary[f"{label} 분"] = round((time.monotonic() - t_src) / 60, 1)
         if deadline and time.monotonic() > deadline:
             break
+    return summary
 
 
 if __name__ == "__main__":
-    main()
+    import run_log
+    started, t0 = datetime.now(timezone.utc), time.monotonic()
+    result = {}
+    try:
+        result = main() or {}
+    except SystemExit as e:
+        if e.code not in (0, None):  # --help 같은 정상 종료는 남기지 않는다
+            run_log.record("collect_raw", started, "실패", {"목록 재시도": dict(LIST_RETRIES)}, f"SystemExit: {e.code}")
+        raise
+    except BaseException as e:
+        run_log.record("collect_raw", started, "실패", {"목록 재시도": dict(LIST_RETRIES)}, f"{type(e).__name__}: {e}")
+        raise
+    run_log.record("collect_raw", started, "완료",
+                   {**result, "목록 재시도": dict(LIST_RETRIES), "걸린 초": round(time.monotonic() - t0)})

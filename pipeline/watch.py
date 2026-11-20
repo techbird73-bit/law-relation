@@ -69,6 +69,11 @@ def main() -> None:
     problems = judge(now, last, spent, pages)
     for p in problems:
         print("문제:", p)
+    import run_log
+    run_log.record("watch", now, "경고" if problems else "정상",
+                   {**{f"{name} 초": round(secs, 1) for name, _, secs, _ in pages},
+                    **{f"{name} 응답": status or err for name, status, _, err in pages},
+                    "문제": problems, "이번 달 AI 사용액(달러)": round(spent, 2)})
     if problems:
         sys.exit(1)
     print("이상 없음")

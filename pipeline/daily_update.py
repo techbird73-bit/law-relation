@@ -466,29 +466,37 @@ def main(stats: Counter):
         stats["시험 실행"] = 1
     else:
         rebuild_caches(systems, stats)
+        try:
+            overview(stats)
+        except Exception as e:  # 현황 집계가 실패해도 갱신은 끝난 것이다
+            log(f"현황 집계 실패: {type(e).__name__}")
     stats["걸린 초"] = round(time.time() - t0)
     log(f"끝 {time.time() - t0:.0f}s")
     print(json.dumps(dict(stats), ensure_ascii=False, indent=1))
 
 
-def record_run(started: datetime, status: str, stats: Counter, error: str | None = None) -> None:
-    """실행 한 번을 run_log에 남긴다(운영 대시보드용). 시험 실행은 남기지 않는다. 기록이 실패해도 갱신 결과는 그대로 둔다."""
-    if stats.get("시험 실행"):
-        return
+def overview(stats: Counter) -> None:
+    """DB 전체 관계 현황을 세어 stats에 남긴다(운영 대시보드용). 600만 행을 한 번 훑어 10~20초 걸려 화면에서 세지 않는다."""
     import psycopg
-    try:
-        with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
-            conn.execute("insert into run_log (job, started_at, status, stats, error) values ('daily_update', %s, %s, %s, %s)",
-                         (started, status, json.dumps(dict(stats), ensure_ascii=False), error))
-    except Exception as e:
-        log(f"실행 기록 실패: {type(e).__name__}")
+    with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+        conn.execute("set statement_timeout = 0")
+        rows = conn.execute("select type, count(*), count(*) filter (where dst_note = '미수록'), "
+                            "count(*) filter (where dst_article_id is null) from relations group by 1").fetchall()
+    for t, n, unlisted, whole in rows:
+        stats[f"현황 관계: {t}"] = n
+        stats["현황 관계 합계"] += n
+        stats["현황 미수록"] += unlisted
+        stats["현황 법령 단위 관계"] += whole
 
 
 if __name__ == "__main__":
+    import run_log
     started, run_stats = datetime.now(timezone.utc), Counter()
     try:
         main(run_stats)
     except BaseException as e:
-        record_run(started, "실패", run_stats, re.sub(r"://[^@\s]+@", "://****@", f"{type(e).__name__}: {e}")[:500])
+        if not run_stats.get("시험 실행"):
+            run_log.record("daily_update", started, "실패", dict(run_stats), f"{type(e).__name__}: {e}")
         raise
-    record_run(started, "완료", run_stats)
+    if not run_stats.get("시험 실행"):
+        run_log.record("daily_update", started, "완료", dict(run_stats))

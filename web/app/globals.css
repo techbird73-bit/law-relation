@@ -279,3 +279,21 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .admin-table th { color: var(--muted); font-weight: 500; }
 .admin-table tr.bad td { color: var(--e-special); }
 .admin-note { color: var(--muted); font-size: 0.85rem; margin-top: 10px; }
+.admin h2 small, .admin th small { color: var(--muted); font-weight: 400; }
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; }
+.admin-grid > section, .admin-grid > table { min-width: 0; }
+.admin-grid .admin-table, .admin-groups .admin-table { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.admin-table.wrap td { white-space: normal; }
+.admin-table tr.sum td { font-weight: 700; }
+.admin-table tr.muted td { color: var(--muted); }
+.admin-table td.bar-cell, .admin-table th.bar-cell { width: 35%; }
+.admin-bar { display: block; height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; min-width: 60px; }
+.admin-bar i { display: block; height: 100%; background: var(--accent); }
+.admin-bar.bad i { background: var(--e-special); }
+.admin-stack { display: flex; height: 8px; min-width: 120px; }
+.admin-stack i { display: block; height: 100%; }
+.admin-stack i.a { background: var(--e-deleg); border-radius: 4px 0 0 4px; }
+.admin-stack i.b { background: var(--accent); border-radius: 0 4px 4px 0; }
+.admin-details { margin-top: 16px; }
+.admin-details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.admin-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 12px; margin-top: 8px; }
