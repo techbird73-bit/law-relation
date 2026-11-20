@@ -120,3 +120,7 @@
   - [x] 원본 수집 989건(실패 0, Supabase 저장소 `eflaw/`), 파싱 `data/parsed/eflaw.jsonl.gz`(조문 104,387, 부칙 37,242, 이상 사례 0) — 2026-11-18 밤
   - [x] ~~DB 적재 보류~~ → 2026-11-19 적재함(관계 계산은 파싱 파일만 읽어 섞이지 않음)
   - [x] load_db: 시행예정은 mst='MST_시행일자'로 적재(2026-11-19)
+- [x] **사용자 매뉴얼(2026-11-20 사용자 요청)**: pptx 55장·hwpx 42쪽, 운영 사이트 캡처 29장(`docs/manual`)
+  - [x] 캡처 도구(설치된 Chrome + DevTools 프로토콜), 원고 `content.mjs`, 빌더 `build_pptx.mjs`·`build_hwpx.mjs`
+  - [x] PowerPoint 2010·한글 NEO 자동화로 열어 쪽 이미지 검수
+  - [ ] 화면이 바뀌면 `node tools/shoot_*.mjs` → `to_jpg.mjs` → 빌더 두 개를 다시 돌린다

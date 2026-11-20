@@ -2,3 +2,9 @@
 __pycache__/
 *.pyc
 data/
+
+# 사용자 매뉴얼: 캡처·변환 이미지와 완성 파일은 tools로 다시 만든다
+docs/manual/shots/
+docs/manual/img/
+docs/manual/*.pptx
+docs/manual/*.hwpx
