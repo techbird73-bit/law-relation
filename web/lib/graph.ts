@@ -41,6 +41,20 @@ left join laws ol on ol.id = ${otherLaw}
 where a.law_id = any($1)`;
 };
 
+// 다른 문서의 조문이 이 문서 전체를 가리키는 관계(조문 없이 법령 단위로 걸림: 법률 → 이 조례 위임 등). 문서 자신에서 온 것은 뺀다
+// mine은 가상 조문 '문서 전체'를 가리키도록 음수 법령 id로 돌려준다
+const WHOLE_IN_SQL = `
+select -r.dst_law_id::float8 as mine, r.type, r.scope, r.necessity, r.method, r.dst_note as note, r.dst_text,
+       coalesce(r.rationale, r.evidence) as evidence,
+       oa.id::float8 as o_id, oa.article_key as o_key, oa.jo_no as o_jo, oa.jo_branch as o_branch, oa.title as o_title,
+       left(oa.content, ${SNIP_OTHER}) as o_text, length(oa.content) > ${SNIP_OTHER} as o_cut,
+       ol.id::float8 as o_law, ol.name as o_name, ol.source as o_source, ol.authority as o_authority, ol.kind as o_kind, ol.source_id as o_sid
+from relations r
+join articles oa on oa.id = r.src_article_id
+join laws ol on ol.id = oa.law_id
+where r.dst_article_id is null and r.dst_law_id = any($1) and not (oa.law_id = any($1))`;
+const WHOLE_KEY = "whole"; // 가상 조문 '문서 전체'의 조문 열쇠
+
 const SNIP_PENDING = 1500;
 // 같은 법령(법령ID)의 시행예정본 조문 중 현행과 내용 지문값이 다른 것(pipeline/export_graph.py의 PENDING_SQL과 같다)
 const PENDING_SQL = `
@@ -76,10 +90,11 @@ export async function buildGraph(name: string): Promise<Graph | null> {
 export async function buildDocGraph(source: "admrul" | "ordin", sid: string): Promise<Graph | null> {
   const members = await q<Member>(
     `select ${MEMBER_COLS} from laws where status = '현행' and source = $1 and source_id = $2 limit 1`, [source, sid]);
-  return members.length ? buildFor(members, members[0].name) : null;
+  return members.length ? buildFor(members, members[0].name, true) : null;
 }
 
-async function buildFor(members: Member[], system: string): Promise<Graph> {
+// whole: 법령 단위로 이 문서를 가리키는 관계를 가상 조문 '문서 전체'에 붙인다(문서 관계도만. 법령 체계 관계도는 캐시를 만드는 export_graph.py와 같게 둔다)
+async function buildFor(members: Member[], system: string, whole = false): Promise<Graph> {
   const lawIds = members.map((m) => m.id);
   const laws = new Map<number, Law>();
   members.forEach((m) => laws.set(m.id, { id: m.id, name: m.name, own: true, source: m.source, authority: m.authority ?? "", sid: m.sid }));
@@ -102,8 +117,22 @@ async function buildFor(members: Member[], system: string): Promise<Graph> {
     });
   }
 
-  const [outRows, inRows] = await Promise.all([q<Row>(REL_SQL(false), [lawIds]), q<Row>(REL_SQL(true), [lawIds])]);
-  const rows = [...outRows.map((r) => ({ ...r, incoming: false })), ...inRows.map((r) => ({ ...r, incoming: true }))];
+  const [outRows, inRows, wholeRows] = await Promise.all([q<Row>(REL_SQL(false), [lawIds]), q<Row>(REL_SQL(true), [lawIds]),
+    whole ? q<Row>(WHOLE_IN_SQL, [lawIds]) : Promise.resolve([] as Row[])]);
+  const rows = [...outRows.map((r) => ({ ...r, incoming: false })), ...inRows.map((r) => ({ ...r, incoming: true })),
+    ...wholeRows.map((r) => ({ ...r, incoming: true }))];
+  if (wholeRows.length) {
+    // 관계가 있을 때만 목록 맨 위에 '문서 전체'를 둔다
+    const fresh = new Map<string, Art>();
+    for (const m of members) {
+      if (!wholeRows.some((r) => r.mine === -m.id)) continue;
+      idOf.set(-m.id, `${m.id}:${WHOLE_KEY}`);
+      fresh.set(`${m.id}:${WHOLE_KEY}`, { law: m.id, key: WHOLE_KEY, label: "문서 전체", title: "조문 없이 이 문서를 가리키는 관계",
+        text: "다른 법령·행정규칙·자치법규의 조문이 이 문서의 특정 조문이 아니라 문서 전체를 가리키는 관계입니다. 법률이 \"조례로 정한다\"처럼 이 문서에 맡긴 상위 위임이 대표적입니다." });
+    }
+    arts.forEach((v, k) => fresh.set(k, v));
+    arts.clear(); fresh.forEach((v, k) => arts.set(k, v));
+  }
 
   const others: Record<string, Art> = {};
   const edges: Edge[] = [];
