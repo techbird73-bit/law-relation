@@ -2,6 +2,7 @@
 // 관계도 화면(법령 체계, 또는 행정규칙·자치법규 문서 하나): API에서 데이터를 받아 마인드맵·조문 목록·상세 패널을 그린다
 import { useEffect, useRef, useState } from "react";
 import type { Graph } from "@/lib/graph";
+import Loader from "../../Loader";
 
 // api를 주면 그 질의로 받는다(행정규칙·자치법규: doc=출처:문서ID). 연관법령카드(엑셀)는 법령 체계만 만든다
 export default function GraphView({ name, api, kindLabel }: { name: string; api?: string; kindLabel?: string }) {
@@ -48,9 +49,7 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           연관법령카드 내려받기
           <span className="tag">XLSX</span>
         </a>}
-        {state !== "ok" && (
-          <span className="sub" role="status">{state === "loading" ? "관계를 불러오는 중입니다… 관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." : state}</span>
-        )}
+        {state !== "ok" && state !== "loading" && <span className="sub" role="status">{state}</span>}
         <form action="/" className="searchform mini" role="search">
           <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
           <button type="submit" className="btn">찾기</button>
@@ -81,6 +80,9 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           <div id="detail"></div>
         </section>
       </main>
+      {state === "loading" && (
+        <Loader label={`${name} 관계도를 엮고 있습니다`} sub="관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." />
+      )}
     </div>
   );
 }

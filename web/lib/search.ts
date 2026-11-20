@@ -8,29 +8,23 @@ export type { SystemHit };
 // 띄어쓰기를 지우고 LIKE 특수문자를 막은 검색 패턴
 const likeOf = (t: string) => "%" + t.replace(/\s+/g, "").replace(/[\\%_]/g, (c) => "\\" + c) + "%";
 
-export async function searchSystems(term: string, sort: SortKey = "rel", org = ""): Promise<SystemHit[]> {
+// orgs: 소관기관 범위(lib/orgs.ts orgScope). 기관을 골랐으면 검색어 없이도 그 기관 소관 전부를 돌려준다
+export async function searchSystems(term: string, sort: SortKey = "rel", orgs: string[] | null = null): Promise<SystemHit[]> {
   const t = term.trim();
-  if (!t) return [];
+  if (!t && !orgs) return [];
   // 띄어쓰기를 무시하고 정식 이름과 약칭(예: 정보통신망법) 둘 다에서 찾는다. 현행 법령은 수천 개라 전부 가져와 묶는다
-  const like = likeOf(t);
+  const like = t ? likeOf(t) : "%";
   const rows = await q<LawRow>(
     `select name, authority,
             to_char(promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(effective_at, 'YYYY-MM-DD') as effective
      from laws
      where status = '현행' and source = 'law'
        and (replace(name, ' ', '') like $1 or replace(coalesce(short_name, ''), ' ', '') like $1)
+       and ($2::text[] is null or authority = any($2))
      order by length(name), name`,
-    [like],
+    [like, orgs],
   );
-  return groupSystems(rows, sort, org);
-}
-
-// 소관부처 선택 상자에 넣을 현행 법령의 소관부처 목록
-export async function authorities(): Promise<string[]> {
-  const rows = await q<{ authority: string }>(
-    `select distinct authority from laws where status = '현행' and source = 'law' and authority <> '' order by authority`,
-  );
-  return rows.map((r) => r.authority);
+  return groupSystems(rows, sort, "");
 }
 
 // 행정규칙(훈령·예규·고시 등)·자치법규(조례·규칙 등) 검색(2026-11-20 사용자 요청). 법령과 달리 문서 하나가 관계도 하나다
@@ -43,23 +37,23 @@ const DOC_ORDER: Record<SortKey, string> = {
   prom: "promulgated_at desc nulls last, name", "prom-asc": "promulgated_at nulls last, name",
   eff: "effective_at desc nulls last, name", "eff-asc": "effective_at nulls last, name",
 };
-export async function searchDocs(term: string, source: DocSource, sort: SortKey, kind: string, org: string, limit: number): Promise<DocResult> {
+export async function searchDocs(term: string, source: DocSource, sort: SortKey, kind: string, orgs: string[] | null, limit: number): Promise<DocResult> {
   const t = term.trim();
-  if (!t) return { all: 0, total: 0, hits: [], kinds: [], orgs: [] };
-  const like = likeOf(t);
-  const match = `status = '현행' and source = $1 and replace(name, ' ', '') like $2`;
+  if (!t && !orgs) return { all: 0, total: 0, hits: [], kinds: [], orgs: [] };
+  const like = t ? likeOf(t) : "%";
+  const match = `status = '현행' and source = $1 and replace(name, ' ', '') like $2 and ($3::text[] is null or authority = any($3))`;
   // 종류·기관 선택 상자는 이름이 맞는 문서 전체 기준(지금 고른 거르기와 무관)으로 센다
   const [facets, hits] = await Promise.all([
     q<{ kind: string; authority: string; n: number }>(
       `select coalesce(kind, '') as kind, coalesce(authority, '') as authority, count(*)::int as n from laws where ${match} group by 1, 2`,
-      [source, like]),
+      [source, like, orgs]),
     q<DocHit & { total: number }>(
       `select name, source_id as sid, coalesce(kind, '') as kind, coalesce(authority, '') as authority,
               to_char(promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(effective_at, 'YYYY-MM-DD') as effective,
               count(*) over ()::int as total
-       from laws where ${match} and ($3 = '' or kind = $3) and ($4 = '' or authority = $4)
+       from laws where ${match} and ($4 = '' or kind = $4)
        order by ${DOC_ORDER[sort]} limit $5`,
-      [source, like, kind, org, limit]),
+      [source, like, orgs, kind, limit]),
   ]);
   const sum = (k: "kind" | "authority") => {
     const m = new Map<string, number>();
@@ -72,17 +66,18 @@ export async function searchDocs(term: string, source: DocSource, sort: SortKey,
 
 // 현행본이 없는 시행예정 법령(새로 만들어져 아직 시행 전). 관계도가 없어 검색 결과 아래에 이름·시행일만 안내한다
 export type PendingLaw = { name: string; authority: string; effective: string };
-export async function searchPending(term: string): Promise<PendingLaw[]> {
+export async function searchPending(term: string, orgs: string[] | null = null): Promise<PendingLaw[]> {
   const t = term.trim();
-  if (!t) return [];
-  const like = likeOf(t);
+  if (!t && !orgs) return [];
+  const like = t ? likeOf(t) : "%";
   return q<PendingLaw>(
     `select name, coalesce(authority, '') as authority, to_char(min(effective_at), 'YYYY-MM-DD') as effective
      from laws p
      where status = '시행예정' and source = 'law' and effective_at >= (now() at time zone 'Asia/Seoul')::date
        and (replace(name, ' ', '') like $1 or replace(coalesce(short_name, ''), ' ', '') like $1)
+       and ($2::text[] is null or authority = any($2))
        and not exists (select 1 from laws h where h.source = 'law' and h.status = '현행' and h.source_id = p.source_id)
      group by name, authority order by length(name), name limit 30`,
-    [like],
+    [like, orgs],
   );
 }

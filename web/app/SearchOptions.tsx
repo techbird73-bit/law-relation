@@ -1,25 +1,25 @@
 "use client";
-// 검색 결과 위의 정렬·종류·기관 선택 상자. 고르면 바로 주소(?t=&sort=&kind=&org=)를 바꿔 다시 찾는다
+// 검색 결과 위의 정렬·종류 선택 상자. 고르면 검색어·기관·탭은 그대로 두고 주소(?sort=&kind=)를 바꿔 다시 찾는다
 import { useRouter } from "next/navigation";
+import { useTransition } from "react";
 import { SORTS } from "@/lib/searchSort";
+import Loader from "./Loader";
 
 type Props = {
-  q: string; t: string; sort: string; org: string; orgs: string[]; orgLabel: string;
-  kind?: string; kinds?: [string, number][];
+  base: Record<string, string>; // q·g·a1·a2·t 등 유지할 조건
+  sort: string; kind?: string; kinds?: [string, number][];
 };
 
-export default function SearchOptions({ q, t, sort, org, orgs, orgLabel, kind = "", kinds }: Props) {
+export default function SearchOptions({ base, sort, kind = "", kinds }: Props) {
   const router = useRouter();
-  const go = (next: { sort?: string; org?: string; kind?: string }) => {
-    const p = new URLSearchParams({ q });
-    if (t !== "law") p.set("t", t);
+  const [pending, start] = useTransition();
+  const go = (next: { sort?: string; kind?: string }) => {
+    const p = new URLSearchParams(Object.entries(base).filter(([, v]) => v));
     const s = next.sort ?? sort;
-    const o = next.org ?? org;
     const k = next.kind ?? kind;
     if (s !== "rel") p.set("sort", s);
     if (k) p.set("kind", k);
-    if (o) p.set("org", o);
-    router.push(`/?${p}`);
+    start(() => router.push(`/?${p}`, { scroll: false }));
   };
   return (
     <div className="search-opts">
@@ -39,15 +39,7 @@ export default function SearchOptions({ q, t, sort, org, orgs, orgLabel, kind = 
           </select>
         </label>
       )}
-      <label>
-        {orgLabel}
-        <select value={org} onChange={(e) => go({ org: e.target.value })}>
-          <option value="">전체</option>
-          {/* 주소에 목록에 없는 기관이 들어와도 지금 거른 값이 보이게 한다 */}
-          {org && !orgs.includes(org) && <option value={org}>{org}</option>}
-          {orgs.map((o) => <option key={o} value={o}>{o}</option>)}
-        </select>
-      </label>
+      {pending && <Loader label="결과를 다시 정리하고 있습니다" />}
     </div>
   );
 }
