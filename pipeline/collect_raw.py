@@ -37,7 +37,23 @@ def body_key(source: str, item: dict) -> str:
     return f"{source}/{sid or '_'}/{mst}.xml.gz"
 
 
-def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_every=50) -> list[dict]:
+# 목록 한 쪽이 실패하면 기다렸다 다시 묻는 간격(초). 2026-11-20 03:00 실행이 행정규칙 목록 150쪽에서 DNS 오류 한 번으로
+# 통째로 멈췄다(lawapi.fetch의 재시도는 합쳐 3초뿐). 합쳐 약 9분까지 기다린다
+LIST_RETRY_WAITS = (10, 30, 60, 120, 300)
+
+
+def fetch_page_patient(fetch_page, source, page, waits=LIST_RETRY_WAITS, sleep=time.sleep):
+    for wait in (*waits, None):
+        try:
+            return fetch_page(source, page)
+        except lawapi.LawApiUnavailable as e:
+            if wait is None:
+                raise
+            print(f"  [{SOURCES[source]}] 목록 {page}쪽 실패, {wait}초 뒤 다시: {e}", flush=True)
+            sleep(wait)
+
+
+def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_every=50, sleep=time.sleep) -> list[dict]:
     """목록 전체를 받아 날짜별 스냅숏으로 저장한다. 오늘 스냅숏이 있으면 그것을 쓴다."""
     snap_key = f"list/{source}/{today}.json.gz"
     if storage.exists(snap_key):
@@ -50,7 +66,7 @@ def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_e
 
     page = state["next_page"]
     while True:
-        total, items = fetch_page(source, page)
+        total, items = fetch_page_patient(fetch_page, source, page, sleep=sleep)
         state["total"] = total
         state["items"] += [strip_item(i) for i in items]
         page += 1

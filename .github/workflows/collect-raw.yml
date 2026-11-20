@@ -21,6 +21,9 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write   # 실패하면 이슈를 열어 알린다(아래 마지막 단계)
     timeout-minutes: 300
     env:
       LAW_OC: ${{ secrets.LAW_OC }}
@@ -60,3 +63,15 @@ jobs:
           name: failed-logs
           path: data/state/failed_*.jsonl
           if-no-files-found: ignore
+      # 2026-11-20 03:00 실행이 실패했는데 아무도 몰랐다. 실패하면 이슈를 열어 저장소 주인에게 메일·앱 알림이 가게 한다.
+      # 같은 날 이미 연 이슈가 있으면 댓글만 단다
+      - name: 실패 알림
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="매일 갱신 실패 $(TZ=Asia/Seoul date +%Y-%m-%d)"
+          body="실행 기록: $RUN_URL"
+          num=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

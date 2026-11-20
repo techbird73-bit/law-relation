@@ -60,6 +60,30 @@ class CollectRawTest(unittest.TestCase):
         self.assertEqual(len(again), 250)
         self.assertEqual(api2.page_calls, [])
 
+    def test_list_retries_transient_failure(self):
+        # 2026-11-20: DNS 오류 한 번으로 매일 갱신이 멈췄다. 한 쪽이 몇 번 실패해도 기다렸다 이어 받는다
+        api = FakeApi()
+        fails = {"left": 2}
+        orig = api.fetch_page
+
+        def flaky(source, page):
+            if page == 2 and fails["left"]:
+                fails["left"] -= 1
+                raise lawapi.LawApiUnavailable("Temporary failure in name resolution")
+            return orig(source, page)
+        waited = []
+        items = collect_raw.collect_list("law", self.storage, flaky, "20261114", self.state, sleep=waited.append)
+        self.assertEqual(len(items), 250)
+        self.assertEqual(waited, [10, 30])
+
+    def test_list_gives_up_after_all_waits(self):
+        def down(source, page):
+            raise lawapi.LawApiUnavailable("down")
+        waited = []
+        with self.assertRaises(lawapi.LawApiUnavailable):
+            collect_raw.collect_list("law", self.storage, down, "20261114", self.state, sleep=waited.append)
+        self.assertEqual(waited, list(collect_raw.LIST_RETRY_WAITS))
+
     def test_list_resumes_from_checkpoint(self):
         self.state.mkdir(parents=True)
         ckpt = {"next_page": 3, "total": 250, "items": [collect_raw.strip_item(law_item(n)) for n in range(200)]}
