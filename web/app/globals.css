@@ -260,3 +260,22 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
   .graph-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px 60vh auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* 운영 대시보드(/admin) */
+.admin { max-width: 1100px; width: 100%; min-width: 0; box-sizing: border-box; margin: 0 auto; padding: 24px 16px 48px; }
+.admin h1 { font-family: var(--font-head); font-size: 1.5rem; margin: 0 0 16px; }
+.admin h2 { font-family: var(--font-head); font-size: 1.1rem; margin: 28px 0 10px; }
+.admin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }
+.admin-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.admin-card span { color: var(--muted); font-size: 0.85rem; }
+.admin-card b { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.admin-card small { color: var(--muted); }
+.admin-card.bad { border-color: var(--e-special); }
+.admin-card.bad b { color: var(--e-special); }
+.admin-table-wrap { max-width: 100%; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.admin-table th, .admin-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.admin-table th:first-child, .admin-table td:first-child, .admin-table td:nth-child(2) { text-align: left; }
+.admin-table th { color: var(--muted); font-weight: 500; }
+.admin-table tr.bad td { color: var(--e-special); }
+.admin-note { color: var(--muted); font-size: 0.85rem; margin-top: 10px; }

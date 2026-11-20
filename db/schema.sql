@@ -177,3 +177,18 @@ create table graph_cache (
 alter table graph_cache enable row level security;
 grant select on graph_cache to web_reader;
 create policy web_reader_read on graph_cache for select to web_reader using (true);
+
+-- 매일 갱신 실행 기록(8-3 운영 대시보드, 2026-11-20). job_checkpoints는 마지막 1건만 남아 실행마다 한 줄씩 쌓는다.
+create table run_log (
+  id          bigserial primary key,
+  job         text not null,                -- daily_update 등
+  started_at  timestamptz not null,
+  finished_at timestamptz not null default now(),
+  status      text not null,                -- 완료 / 실패
+  stats       jsonb,                        -- 새 판 수·넣은·지운 관계·영향 체계·걸린 초 등
+  error       text
+);
+alter table run_log enable row level security;
+grant select on run_log, job_checkpoints to web_reader;
+create policy web_reader_read on run_log for select to web_reader using (true);
+create policy web_reader_read on job_checkpoints for select to web_reader using (true);

@@ -369,7 +369,7 @@ def rebuild_caches(names: set[str], stats: Counter, workers: int = CACHE_WORKERS
         list(ex.map(run, [cached[i::workers] for i in range(workers)]))
 
 
-def main():
+def main(stats: Counter):
     ap = argparse.ArgumentParser(description="매일 증분 갱신")
     ap.add_argument("--list-date", default=datetime.now(KST).strftime("%Y%m%d"), help="쓸 목록 스냅숏 날짜(수집과 같게)")
     ap.add_argument("--storage", choices=["auto", "local", "supabase"], default="supabase")
@@ -380,7 +380,7 @@ def main():
     import psycopg
     from storage import make_storage
 
-    t0, stats = time.time(), Counter()
+    t0 = time.time()
     storage = make_storage(args.storage)
     lists = {}
     for s in SOURCES + ("eflaw",):
@@ -462,11 +462,33 @@ def main():
             side.execute("insert into job_checkpoints (job, cursor, status) values ('daily_update', %s, '완료') "
                          "on conflict (job) do update set cursor = excluded.cursor, status = excluded.status, error = null, updated_at = now()",
                          (json.dumps({"list_date": args.list_date, **stats}, ensure_ascii=False),))
-    if not args.dry_run:
+    if args.dry_run:
+        stats["시험 실행"] = 1
+    else:
         rebuild_caches(systems, stats)
+    stats["걸린 초"] = round(time.time() - t0)
     log(f"끝 {time.time() - t0:.0f}s")
     print(json.dumps(dict(stats), ensure_ascii=False, indent=1))
 
 
+def record_run(started: datetime, status: str, stats: Counter, error: str | None = None) -> None:
+    """실행 한 번을 run_log에 남긴다(운영 대시보드용). 시험 실행은 남기지 않는다. 기록이 실패해도 갱신 결과는 그대로 둔다."""
+    if stats.get("시험 실행"):
+        return
+    import psycopg
+    try:
+        with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+            conn.execute("insert into run_log (job, started_at, status, stats, error) values ('daily_update', %s, %s, %s, %s)",
+                         (started, status, json.dumps(dict(stats), ensure_ascii=False), error))
+    except Exception as e:
+        log(f"실행 기록 실패: {type(e).__name__}")
+
+
 if __name__ == "__main__":
-    main()
+    started, run_stats = datetime.now(timezone.utc), Counter()
+    try:
+        main(run_stats)
+    except BaseException as e:
+        record_run(started, "실패", run_stats, re.sub(r"://[^@\s]+@", "://****@", f"{type(e).__name__}: {e}")[:500])
+        raise
+    record_run(started, "완료", run_stats)
