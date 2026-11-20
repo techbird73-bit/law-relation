@@ -19,6 +19,11 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
         const res = await fetch(`/api/graph?${query}`);
         const body = await res.json();
         if (!res.ok) throw new Error(body.error || `불러오기 실패(${res.status})`);
+        // 법제처 원본에 본문 조문이 없는 문서(첨부파일로만 내거나 부칙만 있음, 행정규칙·자치법규 약 1,200건)는 빈 관계도 대신 까닭을 알린다
+        if (!Object.keys((body as Graph).articles ?? {}).length) {
+          if (alive) setState("empty");
+          return;
+        }
         const { mount } = await import("@/lib/mindmap");
         if (!alive || !root.current) return;
         setState("ok");
@@ -49,17 +54,25 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           연관법령카드 내려받기
           <span className="tag">XLSX</span>
         </a>}
-        {state !== "ok" && state !== "loading" && <span className="sub" role="status">{state}</span>}
+        {state !== "ok" && state !== "loading" && state !== "empty" && <span className="sub" role="status">{state}</span>}
         <form action="/" className="searchform mini" role="search">
           <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
           <button type="submit" className="btn">찾기</button>
         </form>
       </header>
-      <div className="tabbar">
+      {state === "empty" && (
+        <section className="panel empty-doc" role="status">
+          <h2>본문 조문이 없는 문서입니다</h2>
+          <p>법제처가 이 문서의 내용을 조문으로 나누지 않고 첨부파일로만 제공하거나, 부칙만 담고 있어 이어진 관계를 찾을 조문이 없습니다.</p>
+          <p><a className="btn" href={`https://www.law.go.kr/${kindLabel ?? "법령"}/${encodeURIComponent(name)}`} target="_blank" rel="noopener noreferrer">
+            국가법령정보센터에서 원문 보기</a></p>
+        </section>
+      )}
+      <div className="tabbar" hidden={state === "empty"}>
         <div className="tabs" id="tabs" role="tablist" aria-label="관계 종류"></div>
         <div className="filters" id="filters"></div>
       </div>
-      <main className="graph-main">
+      <main className="graph-main" hidden={state === "empty"}>
         <section className="panel" aria-label="조문 목록">
           <h2>조문</h2>
           <input id="search" type="search" placeholder="조문 번호나 제목으로 찾기" aria-label="조문 찾기" />

@@ -339,3 +339,8 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 @keyframes loader-tilt { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
 @keyframes loader-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .loader-mark .ring, .loader-mark .beam, .loader-overlay { animation: none; } }
+/* 본문 조문이 없는 문서 안내 */
+.empty-doc { max-width: 720px; padding: 20px 24px; }
+.empty-doc h2 { font-family: var(--font-head); font-size: 1.1rem; margin: 0 0 8px; }
+.empty-doc p { margin: 6px 0; color: var(--muted); line-height: 1.7; }
+.empty-doc .btn { font-size: .92rem; padding: 7px 14px; margin-top: 6px; }
