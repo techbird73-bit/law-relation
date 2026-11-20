@@ -13,6 +13,11 @@ OUT = PARSED / "relations_rule.jsonl.gz"
 CIRCLED = {chr(0x2460 + i): i + 1 for i in range(20)} | {chr(0x3251 + i): 21 + i for i in range(15)}
 SOURCE_RANK = {"law": 0, "ordin": 1, "admrul": 2}
 MANUAL_ALIASES = {"헌법": "대한민국헌법"}  # 원문에서 흔히 줄여 쓰는 정식 이름
+# 개칭된 법령의 옛 이름(norm) → (현행 이름, 조문까지 이어도 되는가). build_aliases.renamed_from_db()가 채운다(7-1).
+# 부칙 "「A」를 「B」로 한다"에서 얻은 것은 전부개정으로 조문 번호가 바뀌었을 수 있어 법령 단위로만 잇고(False),
+# 매일 갱신이 같은 조문 번호로 옮겨 온 관계 이력에서 얻은 것은 조문까지 잇는다(True). 비어 있으면 쓰지 않는다
+RENAMED: dict[str, tuple[str, bool]] = {}
+RENAMED_WHOLE = "개칭 별칭(법령 단위)"
 TREATY = re.compile(r"(협약|조약|협정|의정서|규약)$")  # 조약은 수집 범위 밖이라 '조약'으로 표시만 한다
 
 
@@ -51,10 +56,13 @@ def build_loose_index(docs):
 
 
 def resolve_variant(name: str, source: str, law: dict, index, loose_index):
-    """이름 그대로는 못 찾을 때: 정식 이름 별칭 → 표기 차이 → 같은 지자체의 줄인 이름("수도급수 조례").
+    """이름 그대로는 못 찾을 때: 정식 이름 별칭 → 개칭 전 옛 이름 → 표기 차이 → 같은 지자체의 줄인 이름("수도급수 조례").
     반환: (후보 목록, 찾은 방법)."""
     if name in MANUAL_ALIASES:
         return index.get(norm(MANUAL_ALIASES[name]), []), "별칭"
+    if norm(name) in RENAMED:  # 개칭 전 옛 이름(예: 대한민국재향경우회법 → 대한민국재향경찰회법)
+        new, article_ok = RENAMED[norm(name)]
+        return index.get(norm(new), []), "개칭 별칭" if article_ok else RENAMED_WHOLE
     if loose(name) in loose_index:
         return loose_index[loose(name)], "표기 차이"
     if source == "ordin":
@@ -144,7 +152,7 @@ def build(docs, stats: Counter, unresolved: Counter, targets=None, keysets=None)
                     dst = self_ref
                 else:
                     unknown = c["law"].startswith(pc.UNKNOWN)
-                    cands = index.get(norm(c["law"]), [])
+                    cands, how = index.get(norm(c["law"]), []), None
                     if not cands and not unknown:
                         cands, how = resolve_variant(c["law"], source, law, index, loose_index)
                         if cands:
@@ -171,13 +179,17 @@ def build(docs, stats: Counter, unresolved: Counter, targets=None, keysets=None)
                             note = "약칭 추정"  # 정의 없는 "법·영"을 문서 이름·제1조로 추정해 이었다
                             stats["약칭 추정으로 연결"] += 1
                 scope = "내부" if dst == self_ref else "외부"
+                level = c["level"]
+                if dst is not None and c["law"] is not pc.SELF and how == RENAMED_WHOLE:
+                    level, note = "법령", "개칭 전 이름"  # 조문 번호가 바뀌었을 수 있어 법령 전체로만 잇는다
+                    stats["개칭 별칭으로 법령 단위 연결"] += 1
                 base = {"src": [source, law["MST"], a["article_key"]], "type": c["type"], "scope": scope,
-                        "granularity": c["level"], "mutatis": c["mutatis"], "src_part": src_part(a, c["start"]),
+                        "granularity": level, "mutatis": c["mutatis"], "src_part": src_part(a, c["start"]),
                         "dst_part": c["part"], "dst_text": dst_text(c), "dst_note": note,
                         "evidence": a["본문"][max(0, c["start"] - 40):c["start"] + len(c["text"]) + 40]}
-                if dst is None or c["level"] == "법령":
+                if dst is None or level == "법령":
                     yield dict(base, dst=None if dst is None else list(dst), dst_key=None)
-                    stats[f"{scope} {c['level']}"] += 1
+                    stats[f"{scope} {level}"] += 1
                     continue
                 keys = keysets[dst]
                 targets = (expand(keys, (c["jo"], c["branch"]), c["range_to"]) if c["range_to"]

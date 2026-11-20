@@ -212,6 +212,9 @@ def rule_relations(cur, targets: list[tuple[str, dict]], storage, stats: Counter
     import build_relations
     if not targets:
         return
+    import build_aliases
+    build_relations.RENAMED = build_aliases.renamed_from_db(cur)  # 개칭 전 옛 이름으로 인용한 것도 잇는다(7-1)
+    stats["개칭 별칭"] = len(build_relations.RENAMED)
     docs, keysets = catalog(cur)
     unresolved = Counter()
     rows = list(build_relations.build(docs, stats, unresolved, targets=targets, keysets=keysets))

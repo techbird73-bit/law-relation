@@ -3,7 +3,7 @@ import argparse
 import gzip
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from build_relations import PARSED, norm
 
@@ -99,6 +99,41 @@ def build(docs: list[dict]) -> tuple[list[dict], list[dict]]:
         elif laws:
             split.append({"옛 이름": names[old], "후보": sorted(l["법령명"] for l in laws.values()), "근거": ev})
     return good, split
+
+
+def renamed_from_history(cur, min_count: int = 2) -> dict[str, str]:
+    """매일 갱신이 새 판으로 옮겨 온 기존 관계의 원문 표기(옛 이름)와 실제 대상(현행 법령) 쌍에서 개칭 이력을 얻는다.
+    본문 개정으로만 이름을 바꿔 부칙에 "「A」를 「B」로 한다"가 없는 경우를 잡는다(대한민국재향경우회법 → 대한민국재향경찰회법).
+    대상이 법령이고 하나뿐이며 min_count건 넘게 확인되고, 옛 이름이 지금 다른 현행 문서 이름이 아닐 때만 쓴다."""
+    cur.execute("set local statement_timeout = 0")
+    rows = cur.execute(
+        "select substring(r.dst_text from '「([^」]+)」'), dl.name, count(*) from relations r join laws dl on dl.id = r.dst_law_id "
+        "where r.type in ('인용', '특례') and dl.status = '현행' and dl.source = 'law' and r.dst_text like '「%%' group by 1, 2").fetchall()
+    names = set()
+    for n, s in cur.execute("select name, coalesce(short_name, '') from laws where status = '현행'"):
+        names.add(norm(n))
+        if s:
+            names.add(norm(s))
+    seen = defaultdict(Counter)
+    for old, new, n in rows:
+        if old and norm(old) not in names:
+            seen[norm(old)][new] += n
+    return {k: (next(iter(v)), True) for k, v in seen.items() if len(v) == 1 and sum(v.values()) >= min_count}
+
+
+def renamed_from_db(cur) -> dict[str, str]:
+    """DB의 현행 법령 부칙(개칭 문장)과 기존 관계 이력으로 {옛 이름(norm): (현행 이름, 조문까지 이어도 되는가)}를 만든다
+    (매일 갱신·월간 재계산용). 부칙에서 얻은 것은 법령 단위로만, 관계 이력에서 얻은 것은 조문까지 잇는다."""
+    docs = {i: {"law": {"법령명": name, "법령ID": sid, "약칭": short or ""}, "addenda": []}
+            for i, name, sid, short in cur.execute("select id, name, source_id, short_name from laws where status = '현행' and source = 'law'")}
+    for law_id, key, content in cur.execute(
+            "select a.law_id, a.article_key, a.content from articles a join laws l on l.id = a.law_id "
+            "where l.status = '현행' and l.source = 'law' and a.is_addendum"):
+        m = re.match(r"add:(\d{8})", key)
+        docs[law_id]["addenda"].append({"내용": content, "공포일자": m.group(1) if m else ""})
+    good, _ = build(list(docs.values()))
+    # 둘 다 있으면 이력 쪽(조문까지)을 따른다: 매일 갱신이 같은 번호로 옮겨 이미 맞게 이어 온 것이다
+    return {**{norm(a["옛 이름"]): (a["현행 이름"], False) for a in good}, **renamed_from_history(cur)}
 
 
 def main():
