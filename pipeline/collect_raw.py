@@ -53,8 +53,10 @@ def fetch_page_patient(fetch_page, source, page, waits=LIST_RETRY_WAITS, sleep=t
             sleep(wait)
 
 
-def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_every=50, sleep=time.sleep) -> list[dict]:
-    """목록 전체를 받아 날짜별 스냅숏으로 저장한다. 오늘 스냅숏이 있으면 그것을 쓴다."""
+def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_every=50, sleep=time.sleep,
+                 workers=1) -> list[dict]:
+    """목록 전체를 받아 날짜별 스냅숏으로 저장한다. 오늘 스냅숏이 있으면 그것을 쓴다.
+    workers개 쪽을 동시에 받는다(2026-11-20: 자치법규 1,624쪽을 한 쪽씩 받느라 수집이 2시간 넘게 걸렸다)."""
     snap_key = f"list/{source}/{today}.json.gz"
     if storage.exists(snap_key):
         return json.loads(gzip.decompress(storage.get(snap_key)))
@@ -65,17 +67,24 @@ def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_e
     state = json.loads(ckpt.read_text(encoding="utf-8")) if ckpt.exists() else {"next_page": 1, "total": None, "items": []}
 
     page = state["next_page"]
-    while True:
-        total, items = fetch_page_patient(fetch_page, source, page, sleep=sleep)
-        state["total"] = total
-        state["items"] += [strip_item(i) for i in items]
-        page += 1
-        state["next_page"] = page
-        if page % save_every == 0:
-            ckpt.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-            print(f"  [{SOURCES[source]}] 목록 {page - 1}/{math.ceil(total / 100)}쪽")
-        if not items or page > math.ceil(total / 100):
-            break
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        while True:
+            # 전체 쪽수를 모르면(첫 쪽) 한 쪽만 받는다
+            last = math.ceil(state["total"] / 100) if state["total"] is not None else page
+            batch = list(range(page, max(page, min(page + workers - 1, last)) + 1))
+            results = list(pool.map(lambda p: fetch_page_patient(fetch_page, source, p, sleep=sleep), batch))
+            empty = False
+            for total, items in results:
+                state["total"] = total
+                state["items"] += [strip_item(i) for i in items]
+                empty = empty or not items
+            before, page = page, page + len(batch)
+            state["next_page"] = page
+            if (page - 1) // save_every > (before - 1) // save_every:
+                ckpt.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+                print(f"  [{SOURCES[source]}] 목록 {page - 1}/{math.ceil(total / 100)}쪽", flush=True)
+            if empty or page > math.ceil(state["total"] / 100):
+                break
 
     # 수집 도중 목록이 바뀌면 같은 항목이 두 번 올 수 있어 버전 일련번호로 중복을 없앤다.
     seen, unique = set(), []
@@ -205,7 +214,7 @@ def main():
     for source in args.sources.split(","):
         label = SOURCES[source]
         print(f"[{label}] 목록 수집")
-        items = collect_list(LIST_SOURCE.get(source, source), storage, fetch_page, today)
+        items = collect_list(LIST_SOURCE.get(source, source), storage, fetch_page, today, workers=args.workers)
         print(f"[{label}] 목록 {len(items):,}건")
         if args.phase == "list":
             continue

@@ -31,6 +31,7 @@ jobs:
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      PYTHONUNBUFFERED: "1"   # 로그 줄마다 실제 시각이 찍히게(버퍼에 모였다 한꺼번에 나와 단계별 시간을 잴 수 없었다)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

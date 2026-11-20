@@ -84,6 +84,15 @@ class CollectRawTest(unittest.TestCase):
             collect_raw.collect_list("law", self.storage, down, "20261114", self.state, sleep=waited.append)
         self.assertEqual(waited, list(collect_raw.LIST_RETRY_WAITS))
 
+    def test_list_fetches_pages_in_parallel(self):
+        # 여러 쪽을 동시에 받아도 모든 항목을 한 번씩, 쪽 순서대로 모은다
+        api = FakeApi(total=550)
+        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114", self.state, workers=2)
+        self.assertEqual(len(items), 550)
+        self.assertEqual(sorted(api.page_calls), [1, 2, 3, 4, 5, 6])
+        self.assertEqual([lawapi.version_keys("law", i)[1] for i in items],
+                         [lawapi.version_keys("law", i)[1] for i in api.items])
+
     def test_list_resumes_from_checkpoint(self):
         self.state.mkdir(parents=True)
         ckpt = {"next_page": 3, "total": 250, "items": [collect_raw.strip_item(law_item(n)) for n in range(200)]}

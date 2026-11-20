@@ -332,26 +332,41 @@ def concept_relations(conn, side, new_ids: list[int], stats: Counter, cap: float
     stats["넣음: 개념차용"] += len(rows)
 
 
-def rebuild_caches(names: set[str], stats: Counter) -> None:
-    """캐시가 있는 체계만 다시 만든다. 캐시가 없는 체계는 웹이 그때그때 만든다."""
+CACHE_WORKERS = 3  # 2026-11-20: 캐시 590개를 연결 하나로 차례로 만드느라 59분 걸렸다. DB만 쓰니 법제처 제한과 무관
+
+
+def rebuild_caches(names: set[str], stats: Counter, workers: int = CACHE_WORKERS) -> None:
+    """캐시가 있는 체계만 다시 만든다. 캐시가 없는 체계는 웹이 그때그때 만든다. 연결 workers개로 나눠 동시에 만든다."""
+    import threading
     import psycopg
     from build_graph_cache import pack
     from export_graph import build
-    with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
-        conn.execute("set statement_timeout = 0")
-        cached = {n for (n,) in conn.execute("select name from graph_cache where name = any(%s)", (sorted(names),))}
-        for i, name in enumerate(sorted(cached), 1):
-            data = build(conn, name)
-            if not data["laws"]:
-                conn.execute("delete from graph_cache where name = %s", (name,))
-                stats["관계도 캐시 지움(현행 법령 없음)"] += 1
-            else:
-                conn.execute("update graph_cache set data = %s, n_edges = %s, built_at = now() where name = %s",
-                             (pack(data), len(data["edges"]), name))
-                stats["관계도 캐시 다시 만듦"] += 1
-            conn.commit()
-            if i % 20 == 0:
-                log(f"관계도 캐시 {i}/{len(cached)}")
+    db_url = lawapi.env("SUPABASE_DB_URL")
+    with psycopg.connect(db_url, connect_timeout=15) as conn:
+        cached = sorted(n for (n,) in conn.execute("select name from graph_cache where name = any(%s)", (sorted(names),)))
+    lock, done = threading.Lock(), [0]
+
+    def run(part: list[str]) -> None:
+        with psycopg.connect(db_url, connect_timeout=15) as conn:
+            conn.execute("set statement_timeout = 0")
+            for name in part:
+                data = build(conn, name)
+                if not data["laws"]:
+                    conn.execute("delete from graph_cache where name = %s", (name,))
+                    key = "관계도 캐시 지움(현행 법령 없음)"
+                else:
+                    conn.execute("update graph_cache set data = %s, n_edges = %s, built_at = now() where name = %s",
+                                 (pack(data), len(data["edges"]), name))
+                    key = "관계도 캐시 다시 만듦"
+                conn.commit()
+                with lock:
+                    stats[key] += 1
+                    done[0] += 1
+                    if done[0] % 20 == 0:
+                        log(f"관계도 캐시 {done[0]}/{len(cached)}")
+
+    with ThreadPoolExecutor(max(1, workers)) as ex:
+        list(ex.map(run, [cached[i::workers] for i in range(workers)]))
 
 
 def main():
