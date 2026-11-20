@@ -79,7 +79,7 @@ export async function searchPending(term: string): Promise<PendingLaw[]> {
   return q<PendingLaw>(
     `select name, coalesce(authority, '') as authority, to_char(min(effective_at), 'YYYY-MM-DD') as effective
      from laws p
-     where status = '시행예정' and source = 'law'
+     where status = '시행예정' and source = 'law' and effective_at >= (now() at time zone 'Asia/Seoul')::date
        and (replace(name, ' ', '') like $1 or replace(coalesce(short_name, ''), ' ', '') like $1)
        and not exists (select 1 from laws h where h.source = 'law' and h.status = '현행' and h.source_id = p.source_id)
      group by name, authority order by length(name), name limit 30`,

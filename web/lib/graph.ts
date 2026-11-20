@@ -57,14 +57,20 @@ const WHOLE_KEY = "whole"; // 가상 조문 '문서 전체'의 조문 열쇠
 
 const SNIP_PENDING = 1500;
 // 같은 법령(법령ID)의 시행예정본 조문 중 현행과 내용 지문값이 다른 것(pipeline/export_graph.py의 PENDING_SQL과 같다)
+// 2026-11-20 점검: 법제처 시행예정 목록에는 낡은 판도 남는다. ① 시행일이 지난 판(이미 시행됐거나 새 판에 밀림) ② 같은 시행일에 더 늦게
+// 공포된 판이 있는 옛 판 ③ 현행보다 먼저 공포된 판에서, 그 판 공포 뒤 현행에서 다시 바뀐 조문(그 판 본문에 뒤 개정이 빠져 있다)은 뺀다
 const PENDING_SQL = `
 select h.id::float8 as law, p.effective_at::text as eff, e.article_key as key, e.jo_no as jo, e.jo_branch as branch, e.title,
        left(e.content, ${SNIP_PENDING}) as text, length(e.content) > ${SNIP_PENDING} as cut, e.is_deleted as deleted
 from laws h
 join laws p on p.source = 'law' and p.status = '시행예정' and p.source_id = h.source_id
+  and p.effective_at >= (now() at time zone 'Asia/Seoul')::date
+  and not exists (select 1 from laws q where q.source = 'law' and q.status = '시행예정' and q.source_id = p.source_id
+                  and q.effective_at = p.effective_at and q.promulgated_at > p.promulgated_at)
 join articles e on e.law_id = p.id and not e.is_addendum and e.article_key not like 'tbl:%'
 left join articles c on c.law_id = h.id and c.article_key = e.article_key and not c.is_addendum
 where h.id = any($1) and h.source = 'law' and c.content_hash is distinct from e.content_hash and not (coalesce(c.is_deleted, true) and e.is_deleted)
+  and (p.promulgated_at >= h.promulgated_at or c.effective_at is null or c.effective_at <= p.promulgated_at)
 order by p.effective_at, e.article_key`;
 
 type Row = {

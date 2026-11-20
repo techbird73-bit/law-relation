@@ -157,7 +157,11 @@ export function mount(root: HTMLElement, D: Graph): () => void {
 
   // 조문 목록
   // 시행예정: 바뀌거나 없어질 현행 조문(PEND)과 새로 생길 조문(PNEW). 예전 캐시에는 없을 수 있다
-  const PEND = D.pending ?? {}, PNEW = D.pending_new ?? [];
+  // 미리 만든 관계도(캐시)는 만든 뒤 시행일이 지나도 그대로라, 한국 날짜로 오늘 이전 시행분은 여기서 뺀다
+  const TODAY = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const PEND: Record<string, Pending[]> = {};
+  Object.entries(D.pending ?? {}).forEach(([k, ps]) => { const f = ps.filter((p) => p.eff >= TODAY); if (f.length) PEND[k] = f; });
+  const PNEW = (D.pending_new ?? []).filter((p) => p.eff >= TODAY);
   const pendDate = (eff: string) => (eff.startsWith("9999") ? "시행일 미정" : eff.split("-").map(Number).join(". ") + ". 시행");
   const pendWhen = (p: Pending) => pendDate(p.eff) + (p.deleted ? "(삭제)" : "");
   const list = $("list");
