@@ -527,6 +527,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const PARENT = ORG_PARENTS as Record<string, string>;
   const SRC_SHORT: Record<string, string> = { law: "법령", admrul: "행정규칙", ordin: "자치법규" };
   const orgBtn = $("orgbtn"), orgPanel = $("orgpanel"), orgChips = $("orgchips");
+  let chipsOpen = false;
   orgPanel.innerHTML = `<input type="search" class="orgq" placeholder="기관 이름으로 찾기" aria-label="기관 이름으로 찾기">
     <div class="orgtools"><button type="button" class="btn" data-a="all">모두 고르기</button><button type="button" class="btn" data-a="none">모두 풀기</button>
     <label><input type="checkbox" class="orgsub" checked> 소속기관 함께</label></div>
@@ -540,8 +541,11 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     orgBtn.textContent = orgSel.size ? `기관 ${inView}/${orgSeen.length}` : `기관 ${orgSeen.length}`;
     orgBtn.classList.toggle("on", orgSel.size > 0);
     orgChips.hidden = !orgSel.size;
-    orgChips.innerHTML = [...orgSel].map((k) => `<button type="button" class="chip" data-k="${esc(k)}" aria-label="${esc(k)} 거르기 풀기">${esc(k)} ✕</button>`).join("") +
-      `<span class="sub">${inView ? `만 보는 중 · 나머지 ${orgSeen.length - inView}개 기관 숨김` : "고른 기관과 이어진 관계가 이 화면에 없어요"}</span>`;
+    // 고른 기관 칩은 그래프를 가리지 않게 처음엔 접어 두고, 누르면 펼친다(2026-11-21 사용자 요청)
+    const note = inView ? `나머지 ${orgSeen.length - inView}개 기관 숨김` : "고른 기관과 이어진 관계가 이 화면에 없어요";
+    orgChips.innerHTML = `<button type="button" class="orgfold" aria-expanded="${chipsOpen}">${chipsOpen ? "▾ 접기" : `▸ 고른 기관 ${orgSel.size}개만 보는 중`}</button>` +
+      (chipsOpen ? [...orgSel].map((k) => `<button type="button" class="chip" data-k="${esc(k)}" aria-label="${esc(k)} 거르기 풀기">${esc(k)} ✕</button>`).join("") : "") +
+      `<span class="sub">${chipsOpen || !inView ? note : ""}</span>`;
     const q = nospace(orgQ.value.trim());
     const hit = (o: { name: string }) => !q || nospace(o.name).includes(q);
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.k;
@@ -576,6 +580,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     if (a === "none") { orgSel = new Set(); refilter(); }
   };
   const onChip = (ev: MouseEvent) => {
+    if ((ev.target as HTMLElement).closest(".orgfold")) { chipsOpen = !chipsOpen; paintOrgs(); orgChips.querySelector<HTMLElement>(".orgfold")?.focus(); return; }
     const k = (ev.target as HTMLElement).closest<HTMLElement>("[data-k]")?.dataset.k;
     if (k) { orgSel.delete(k); refilter(); }
   };
