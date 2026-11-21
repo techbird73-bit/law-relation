@@ -80,12 +80,17 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
         </section>
         <section className="panel graph-wrap" aria-label="관계 그래프">
           <div className="graph-bar">
-            <span className="crumb" id="crumb"></span>
+            <div className="graph-bar-left">
+              <span className="crumb" id="crumb"></span>
+              <div className="orgchips" id="orgchips" hidden></div>
+            </div>
             <span>
+              <button className="btn" id="orgbtn" type="button" aria-expanded="false" aria-controls="orgpanel">기관</button>{" "}
               <button className="btn" id="foldall" type="button">모두 펼치기</button>{" "}
               <button className="btn" id="overview" type="button">법령 전체 보기</button>
             </span>
           </div>
+          <div className="orgpanel" id="orgpanel" role="dialog" aria-label="기관 거르기" hidden></div>
           <div id="cy"></div>
         </section>
         <section className="panel" aria-label="상세">

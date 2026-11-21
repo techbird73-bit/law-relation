@@ -227,6 +227,29 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .crumb { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: .82rem;
   max-width: 34rem; white-space: pre-line; line-height: 1.5; } /* 설명이 길면 두 줄로 접는다 */
 .crumb:empty { display: none; }
+/* 기관 거르기: 고른 기관 칩, 버튼, 그래프 오른쪽 위에 겹쳐 뜨는 체크 목록 */
+.graph-bar-left { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; pointer-events: none; }
+.graph-bar-left > * { pointer-events: auto; }
+.orgchips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: 34rem; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: .8rem; }
+.orgchips[hidden] { display: none; }
+.orgchips .chip { border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: inherit; padding: 1px 8px; cursor: pointer; }
+.orgchips .sub { color: var(--muted); }
+#orgbtn.on { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+.orgpanel { position: absolute; top: 46px; right: 8px; z-index: 3; width: 300px; max-height: calc(100% - 56px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.12); font-size: .85rem; }
+.orgpanel[hidden] { display: none; }
+.orgpanel .orgq { width: 100%; box-sizing: border-box; }
+.orgtools { display: flex; gap: 6px; align-items: center; margin: 8px 0 4px; flex-wrap: wrap; }
+.orgtools .btn { font-size: .78rem; padding: 2px 8px; }
+.orgtools label { margin-left: auto; color: var(--muted); font-size: .78rem; display: flex; gap: 4px; align-items: center; }
+.orggrp { color: var(--muted); font-size: .75rem; margin: 10px 4px 2px; }
+.orgrow { display: flex; gap: 8px; align-items: center; padding: 4px; border-radius: 5px; cursor: pointer; }
+.orgrow:hover { background: var(--accent-soft); }
+.orgrow.sub { padding-left: 24px; }
+.orgrow span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orgrow .n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: .78rem; }
+.orgnote { color: var(--muted); font-size: .75rem; margin: 8px 4px 0; }
 #detail { overflow: auto; padding: 0 12px 12px; }
 #detail h3 { font-family: var(--font-head); font-size: 1rem; margin: 4px 0 2px; }
 #detail .law { color: var(--muted); font-size: .82rem; }

@@ -6,6 +6,7 @@ import { baseName, misleadingKind } from "./labels";
 import { kindNo } from "./cardRows";
 import { TAB_HELP } from "./tabHelp";
 import { highlight } from "./highlight";
+import ORG_PARENTS from "./orgParents.json";
 
 export function mount(root: HTMLElement, D: Graph): () => void {
   const $ = (id: string) => root.querySelector("#" + id) as HTMLElement;
@@ -290,6 +291,24 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     });
   }
 
+  // 기관 거르기(2026-11-21 사용자 요청): 고른 소관기관 가지만 남긴다. 열쇠는 '출처|기관 이름'(같은 경찰청도 법령·행정규칙 가지가 따로 있다)
+  // 아무것도 고르지 않았으면 거르지 않고, 고른 기관은 다른 조문으로 옮겨 가도 그대로 둔다
+  let orgSel = new Set<string>();
+  let orgSeen: { key: string; src: string; name: string; n: number }[] = [];
+  const orgKey = (a: any) => `${a.grp}|${a.label}`;
+  function filterOrgs(branches: Record<string, any[]>) {
+    const m = new Map<string, { key: string; src: string; name: string; n: number }>();
+    Object.values(branches).forEach((bs) => bs.forEach((a) => {
+      const k = orgKey(a);
+      const o = m.get(k) ?? { key: k, src: a.grp, name: a.label, n: 0 };
+      o.n += leafCount(a);
+      m.set(k, o);
+    }));
+    orgSeen = [...m.values()];
+    if (orgSel.size) Object.keys(branches).forEach((k) => { branches[k] = branches[k].filter((a) => orgSel.has(orgKey(a))); });
+    paintOrgs();
+  }
+
   // 가운데 아래에 가지(피인용 쪽·인용 쪽·유사·동반개정)를 달고, 정해진 쪽에 위→아래로 쌓는다
   function makeRoot(label: string, branches: Record<string, any[]>) {
     const r = node("C", label, "center");
@@ -349,7 +368,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     authIds = rootNode.children.flatMap((h: any) => h.children.filter((n: any) => n.base === "auth").map((n: any) => n.id));
     if (viewKey === key) return;
     viewKey = key;
-    collapsed = new Set(foldAll ? authIds : []);
+    collapsed = new Set(foldAll && !orgSel.size ? authIds : []); // 기관을 골랐으면 남은 가지가 적으니 펼쳐 둔다
   }
 
   // 자치법규 묶음은 각 가지 맨 아래 '자치법규(지자체)' 소관기관 자리에 둔다
@@ -394,6 +413,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     });
     branches.own = groupTree(Object.keys(innerByLaw).map((l) => ({ law: +l })),
       (lid) => `${lawName(lid)} · ${innerByLaw[lid].toLocaleString()}`, "own", (lid) => innerByLaw[lid]);
+    filterOrgs(branches);
     const r = makeRoot(`${D.system} 체계`, branches);
     prepareFold("", r, true);
     draw(layoutTree(r), keep);
@@ -443,6 +463,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       if (mine.length) branches[s].push(ordinBranch(s, mine.map((b) =>
         [`자치법규 ${b.count.toLocaleString()}건${b.docs ? ` · ${b.docs.toLocaleString()}개 문서` : ""} · ${b.kind} · ${b.orgs}개 지자체`, { ecls: "leafedge", ew: 2, bk: b.kind }])));
     });
+    filterOrgs(branches);
     const r = makeRoot(`${lawName(a.law)} ${artName(id)}`, branches);
     prepareFold(id, r, leaves.size > 80);
     draw(layoutTree(r), keep);
@@ -498,6 +519,83 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     if (current) focus(current); else overview();
   };
   $("foldall").addEventListener("click", onFoldAll);
+
+  // 기관 체크 목록: 법령·행정규칙·자치법규로 나누고, 관계 수가 많은 기관부터 둔다. 소속기관은 같은 묶음에 부처가 있으면 그 아래에 들여 쓴다
+  const PARENT = ORG_PARENTS as Record<string, string>;
+  const SRC_SHORT: Record<string, string> = { law: "법령", admrul: "행정규칙", ordin: "자치법규" };
+  const orgBtn = $("orgbtn"), orgPanel = $("orgpanel"), orgChips = $("orgchips");
+  orgPanel.innerHTML = `<input type="search" class="orgq" placeholder="기관 이름으로 찾기" aria-label="기관 이름으로 찾기">
+    <div class="orgtools"><button type="button" class="btn" data-a="all">모두 고르기</button><button type="button" class="btn" data-a="none">모두 풀기</button>
+    <label><input type="checkbox" class="orgsub" checked> 소속기관 함께</label></div>
+    <div class="orglist"></div><p class="orgnote">숫자는 지금 화면의 관계 수입니다. 다른 조문으로 옮겨도 고른 기관은 그대로입니다.</p>`;
+  const orgQ = orgPanel.querySelector<HTMLInputElement>(".orgq")!, orgSub = orgPanel.querySelector<HTMLInputElement>(".orgsub")!;
+  const orgListEl = orgPanel.querySelector<HTMLElement>(".orglist")!;
+  const orgName = (k: string) => { const [src, n] = k.split("|"); return src === "law" || src === "ordin" ? n : `${n}(${SRC_SHORT[src] ?? src})`; };
+  // 부처 열쇠 → 지금 화면에 있는 그 소속기관 열쇠들
+  const kidsOf = (key: string) => {
+    const [src, n] = key.split("|");
+    return orgSeen.filter((o) => o.src === src && PARENT[o.name] === n).map((o) => o.key);
+  };
+  function paintOrgs() {
+    const inView = orgSeen.filter((o) => orgSel.has(o.key)).length;
+    orgBtn.textContent = orgSel.size ? `기관 ${inView}/${orgSeen.length}` : `기관 ${orgSeen.length}`;
+    orgBtn.classList.toggle("on", orgSel.size > 0);
+    orgChips.hidden = !orgSel.size;
+    orgChips.innerHTML = [...orgSel].map((k) => `<button type="button" class="chip" data-k="${esc(k)}" aria-label="${esc(orgName(k))} 거르기 풀기">${esc(orgName(k))} ✕</button>`).join("") +
+      `<span class="sub">${inView ? `만 보는 중 · 나머지 ${orgSeen.length - inView}개 기관 숨김` : "고른 기관과 이어진 관계가 이 화면에 없어요"}</span>`;
+    const q = nospace(orgQ.value.trim());
+    const hit = (o: { name: string }) => !q || nospace(o.name).includes(q);
+    const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.k;
+    let h = "";
+    SRC_ORDER.forEach((src) => {
+      const items = orgSeen.filter((o) => o.src === src);
+      const names = new Set(items.map((o) => o.name));
+      const top = items.filter((o) => !names.has(PARENT[o.name]));
+      const kids = (o: any) => items.filter((c) => PARENT[c.name] === o.name);
+      const total = (o: any) => o.n + kids(o).reduce((s, c) => s + c.n, 0);
+      const rows = top.sort((x, y) => total(y) - total(x) || ko(x.name, y.name)).filter((o) => hit(o) || kids(o).some(hit));
+      if (!rows.length) return;
+      const row = (o: any, sub: boolean) => `<label class="orgrow${sub ? " sub" : ""}"><input type="checkbox" data-k="${esc(o.key)}"${orgSel.has(o.key) ? " checked" : ""}>` +
+        `<span>${esc(o.name)}</span><span class="n">${o.n.toLocaleString()}</span></label>`;
+      h += `<div class="orggrp">${SRC_SHORT[src]}</div>` + rows.map((o) => row(o, false) +
+        kids(o).sort((x, y) => y.n - x.n).filter((c) => hit(o) || hit(c)).map((c) => row(c, true)).join("")).join("");
+    });
+    orgListEl.innerHTML = h || `<p class="orgnote">맞는 기관이 없어요</p>`;
+    if (focusKey) orgListEl.querySelector<HTMLElement>(`input[data-k="${CSS.escape(focusKey)}"]`)?.focus();
+  }
+  // 거르기를 바꾸면 접기 상태를 새로 정하고 지금 화면을 다시 그린다
+  const refilter = () => { viewKey = null; if (current) focus(current); else overview(); };
+  const openOrgs = (open: boolean) => { orgPanel.hidden = !open; orgBtn.setAttribute("aria-expanded", String(open)); if (open) orgQ.focus(); };
+  const onOrgBtn = (ev: MouseEvent) => { ev.stopPropagation(); openOrgs(orgPanel.hidden); };
+  const onOrgChange = (ev: Event) => {
+    const t = ev.target as HTMLInputElement;
+    if (!t.dataset.k) return;
+    const keys = [t.dataset.k, ...(orgSub.checked ? kidsOf(t.dataset.k) : [])];
+    keys.forEach((k) => (t.checked ? orgSel.add(k) : orgSel.delete(k)));
+    refilter();
+  };
+  const onOrgClick = (ev: MouseEvent) => {
+    const a = (ev.target as HTMLElement).dataset.a;
+    if (a === "all") { orgSel = new Set(orgSeen.map((o) => o.key)); refilter(); }
+    if (a === "none") { orgSel = new Set(); refilter(); }
+  };
+  const onChip = (ev: MouseEvent) => {
+    const k = (ev.target as HTMLElement).closest<HTMLElement>("[data-k]")?.dataset.k;
+    if (k) { orgSel.delete(k); refilter(); }
+  };
+  const onOrgQ = () => paintOrgs();
+  // 목록 바깥을 누르거나 Esc를 누르면 닫는다
+  const onOrgOutside = (ev: MouseEvent) => {
+    if (!orgPanel.hidden && !orgPanel.contains(ev.target as Node) && ev.target !== orgBtn) openOrgs(false);
+  };
+  const onOrgKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && !orgPanel.hidden) { openOrgs(false); orgBtn.focus(); } };
+  orgBtn.addEventListener("click", onOrgBtn);
+  orgPanel.addEventListener("change", onOrgChange);
+  orgPanel.addEventListener("click", onOrgClick);
+  orgQ.addEventListener("input", onOrgQ);
+  orgChips.addEventListener("click", onChip);
+  document.addEventListener("click", onOrgOutside);
+  document.addEventListener("keydown", onOrgKey);
 
   // 상세
   const detail = $("detail");
@@ -865,6 +963,13 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     search.removeEventListener("input", onSearch);
     $("foldall").removeEventListener("click", onFoldAll);
     $("overview").removeEventListener("click", onOverview);
+    orgBtn.removeEventListener("click", onOrgBtn);
+    orgPanel.removeEventListener("change", onOrgChange);
+    orgPanel.removeEventListener("click", onOrgClick);
+    orgQ.removeEventListener("input", onOrgQ);
+    orgChips.removeEventListener("click", onChip);
+    document.removeEventListener("click", onOrgOutside);
+    document.removeEventListener("keydown", onOrgKey);
     if (cy) cy.destroy();
   };
 }
