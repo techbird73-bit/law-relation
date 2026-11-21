@@ -382,7 +382,7 @@ chapter(4, "DB 구성", "표 사이의 관계와 칸의 뜻, 색인과 용량, �
   table(s, y, ["articles 칸", "뜻"], [
     ["id, law_id", "조문 번호, 판 번호(laws.id)"], ["article_key", "조문 열쇠(2장). (law_id, article_key) 유일"], ["jo_no / jo_branch", "조 / 가지 번호"],
     ["title, location", "조문 제목, 편·장·절 위치"], ["content", "본문 원문(별표·부칙도)"], ["structure", "항·호·목 골격과 줄 번호(jsonb, 원문 빼고)"],
-    ["is_addendum / is_deleted", "부칙 / 삭제된 조문"], ["effective_at, note", "조문 시행일, 조문참고(본조신설 등)"], ["content_hash", "내용 지문값: 같으면 AI 판정 재사용"], ["cluster_id", "거의 같은 조례 조문 묶음 대표"],
+    ["is_addendum / is_deleted", "부칙 / 삭제된 조문"], ["effective_at, note", "조문 시행일, 조문참고(본조신설 등)"], ["content_hash", "내용 지문값: 같으면 AI 판정 재사용"], ["cluster_id", "거의 같은 조례 조문 묶음 대표(설계상 자리, 비어 있음)"],
   ], [2.6, 3.4], { x: M + half + 0.3, w: half, mono: [0], maxSz: 11 });
   add(s);
 }
@@ -437,7 +437,7 @@ chapter(4, "DB 구성", "표 사이의 관계와 칸의 뜻, 색인과 용량, �
   const s = new Slide();
   let y = head(s, "색인·용량·권한(RLS)", "운영 DB 구조(표·색인) 변경은 승인을 받고 db/schema.sql에도 함께 적는다.");
   table(s, y, ["항목", "내용"], [
-    ["주요 색인", "laws(source, source_id); articles(content_hash), (cluster_id), unique(law_id, article_key); relations(src_article_id), (dst_article_id), (type), (dst_law_id), 부분 색인 (dst_law_id) where dst_article_id is null"],
+    ["주요 색인", "laws(source, source_id); articles unique(law_id, article_key); relations(src_article_id), (dst_article_id), (type), (dst_law_id), 부분 색인 (dst_law_id) where dst_article_id is null"],
     ["없는 색인(주의)", "relations.dst_note — '미수록' 조회가 600만 행 가까이 훑어 5분 넘게 걸릴 수 있다(부분 색인 후보, 승인 필요)"],
     ["용량", "DB 약 6.8GB(Pro 기본 8GB의 85%): articles 3.6GB, relations 1.9GB, llm_judgments 0.7GB, graph_cache 0.3GB. 넘으면 GB당 추가 요금"],
     ["RLS", "모든 public 표 RLS 켬. 정책: authenticated 읽기(예비), web_reader_read(laws·articles·relations·graph_cache·run_log·job_checkpoints)"],

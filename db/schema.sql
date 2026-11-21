@@ -41,8 +41,8 @@ create table articles (
   cluster_id    bigint,                      -- 거의 같은 조례 조문 묶음의 대표 조문 id
   unique (law_id, article_key)
 );
-create index on articles (content_hash);
-create index on articles (cluster_id);
+-- content_hash·cluster_id 색인은 2026-11-21 지웠다(412MB). 지문값으로 행을 찾는 쿼리가 없고(같은 조문끼리 비교만 함) cluster_id는 비어 있다.
+-- 필요해지면: create index concurrently on articles (content_hash);
 
 -- 임베딩. (조문 지문값, 모델)이 같으면 다시 계산하지 않는다. 차원은 모델 확정 후 조정한다.
 create table embeddings (
