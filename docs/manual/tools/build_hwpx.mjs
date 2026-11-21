@@ -104,7 +104,7 @@ function table(cells, widths, { headRow = false, bf = BF.cell, headBf = BF.head,
 
 // 그림: 본문 폭에 맞추되 높이가 maxH를 넘으면 줄인다
 const images = [];
-async function picture(name, maxH = 125 * MM) {
+async function picture(name, maxH = 150 * MM) {
   const file = `img/${name}.jpg`;
   const m = await sharp(file).metadata();
   let w = BODY_W, h = Math.round((BODY_W * m.height) / m.width);
@@ -155,7 +155,8 @@ for (const b of blocks) {
       ...b.steps.map((s, i) => [P(PP.cellC, run(CP.num, String(i + 1))), P(PP.cell, run(CP.cellB, s.h)), P(PP.cell, run(CP.cell, s.d))])];
     out.push(table(cells, [0.8, 1.8, 5.4], { headRow: true }));
   } else if (b.t === "screen") {
-    out.push(await picture(b.img));
+    // 설명이 많으면 그림을 낮춰 표·도움말까지 한 쪽에 들어가게 한다
+    out.push(await picture(b.img, (b.points.length > 5 ? 85 : b.points.length > 3 ? 105 : 120) * MM));
     out.push(para(PP.cap, CP.cap, `그림 ${++figNo}. ${b.title.replace(/^\d+-\d+\.\s*/, "")}`));
     const cells = [["번호", "항목", "설명"].map((h) => P(PP.cellC, run(CP.white, h))),
       ...b.points.map((p) => [P(PP.cellC, run(CP.num, p.n ? String(p.n) : "•")), P(PP.cell, run(CP.cellB, p.h)), P(PP.cell, run(CP.cell, p.d))])];

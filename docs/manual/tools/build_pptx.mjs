@@ -76,12 +76,12 @@ function head(s, title, lead, no) {
 // 번호 설명 목록을 주어진 상자에 맞는 가장 큰 글씨로 그린다
 function points(s, x, y, w, h, pts, { cols = 1 } = {}) {
   const colW = (w - (cols - 1) * 0.3) / cols;
-  for (let d = 15; d >= 11; d--) {
+  for (let d = 15; d >= 10; d--) {
     const hh = d + 1, textW_ = colW - 0.55;
     const heights = pts.map((p) => lines(p.h, hh, textW_) * lineH(hh) + lines(p.d, d, textW_) * lineH(d, 1.25) + 0.22);
     const perCol = Math.ceil(pts.length / cols);
     const colHeights = Array.from({ length: cols }, (_, c) => heights.slice(c * perCol, (c + 1) * perCol).reduce((a, b) => a + b, 0));
-    if (Math.max(...colHeights) <= h || d === 11) {
+    if (Math.max(...colHeights) <= h || d === 10) {
       pts.forEach((p, i) => {
         const c = Math.floor(i / perCol), cx = x + c * (colW + 0.3);
         const cy = y + heights.slice(c * perCol, i).reduce((a, b) => a + b, 0);
@@ -92,6 +92,14 @@ function points(s, x, y, w, h, pts, { cols = 1 } = {}) {
       return;
     }
   }
+}
+
+// 번호 설명 목록이 d 크기 글씨로 차지할 높이(points와 같은 어림)
+function pointsNeed(w, pts, cols, d) {
+  const colW = (w - (cols - 1) * 0.3) / cols, textW_ = colW - 0.55, hh = d + 1;
+  const heights = pts.map((p) => lines(p.h, hh, textW_) * lineH(hh) + lines(p.d, d, textW_) * lineH(d, 1.25) + 0.22);
+  const perCol = Math.ceil(pts.length / cols);
+  return Math.max(...Array.from({ length: cols }, (_, c) => heights.slice(c * perCol, (c + 1) * perCol).reduce((a, b) => a + b, 0)));
 }
 
 function tipBox(s, x, y, w, tip, label = "도움말") {
@@ -174,19 +182,20 @@ for (const b of BLOCKS) {
     const m = imgSize[b.img], ratio = m.width / m.height;
     const tipH = b.tip ? lines("도움말  " + b.tip, 12, fullW - 0.3) * lineH(12, 1.25) + 0.22 : 0;
     const areaB = bottom - (tipH ? tipH + 0.2 : 0);
-    if (ratio > 3.2) { // 가로로 긴 띠 그림: 그림 위, 설명 아래 두 단
-      const iw = fullW, ih = Math.min(iw / ratio, 1.6);
-      const w2 = ih * ratio;
-      s.image(b.img, M + (fullW - w2) / 2, y, w2, ih, b.title);
-      points(s, M, y + ih + 0.35, fullW, areaB - y - ih - 0.35, b.points, { cols: b.points.length > 1 ? 2 : 1 });
+    // 그림을 가장 크게 놓는 쪽을 고른다(2026-11-21 사용자 '캡처를 큼직하게'):
+    // 옆 배치(그림 왼쪽, 설명 오른쪽 한 단)와 위 배치(그림 위, 설명 아래 두 단) 가운데 그림 넓이가 큰 쪽
+    const avH = areaB - y, cols = b.points.length > 1 ? 2 : 1;
+    const colMin = b.points.length > 5 ? 3.9 : 3.1;
+    const sw = Math.min(fullW - colMin - 0.35, avH * ratio), sh = sw / ratio;
+    const ptsH = pointsNeed(fullW, b.points, cols, 12);
+    const th = Math.max(0, Math.min(avH - ptsH - 0.3, fullW / ratio)), tw = th * ratio;
+    if (tw * th > sw * sh) {
+      s.image(b.img, M + (fullW - tw) / 2, y, tw, th, b.title);
+      points(s, M, y + th + 0.3, fullW, areaB - y - th - 0.3, b.points, { cols });
     } else {
-      const many = b.points.length > 5; // 설명이 많으면 그림을 줄이고 설명을 두 단으로
-      const maxH = areaB - y, maxW = many ? 6.4 : ratio > 1.3 ? 8.3 : 6.2;
-      let ih = maxH, iw = ih * ratio;
-      if (iw > maxW) { iw = maxW; ih = iw / ratio; }
-      s.image(b.img, M, y, iw, ih, b.title);
-      const px = M + iw + 0.4;
-      points(s, px, y + 0.05, W - M - px, areaB - y - 0.05, b.points, { cols: many ? 2 : 1 });
+      s.image(b.img, M, y, sw, sh, b.title);
+      const px = M + sw + 0.35;
+      points(s, px, y + 0.05, W - M - px, areaB - y - 0.05, b.points);
     }
     if (b.tip) tipBox(s, M, bottom - tipH, fullW, b.tip);
   }

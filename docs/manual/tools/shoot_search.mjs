@@ -1,45 +1,86 @@
-// 매뉴얼 캡처 1: 첫 화면과 검색 화면
+// 매뉴얼 캡처 1: 첫 화면과 검색 화면(1440 폭, 2배 해상도, 필요한 부분만 잘라 크게)
 import { launch } from "./cdp.mjs";
 const B = "https://kor-lawweave.app";
-const p = await launch({ width: 1920, height: 1080, scale: 1.5 });
+const VW = 1440;
+const p = await launch({ width: VW, height: 900, scale: 2 });
 const R = (sel, text) => p.rect(sel, text);
-const box = (r, n, pad = 0) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n });
+const box = (r, n, pad = 0, nx) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n, nx });
+// 화면 폭 전체에서 세로 범위만 자른다
+const band = (top, bottom) => ({ x: 0, y: Math.max(0, top), width: VW, height: bottom - Math.max(0, top) });
+// React가 관리하는 선택 상자 값을 바꾸고 change를 알린다
+const pick = (label, value) => p.eval(`(() => { const s = document.querySelector('select[aria-label="${label}"]');
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(value)});
+  s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+const toTabs = async () => { await p.eval("window.scrollTo(0, document.querySelector('.src-tabs').getBoundingClientRect().top + scrollY - 90)"); await p.sleep(400); };
+// 결과 목록 위쪽: 탭부터 결과 몇 줄까지
+const resultBand = async (rows = 6) => {
+  const t = await R(".src-tabs"), li = await p.eval(`(() => { const l = [...document.querySelectorAll('.hits li')].slice(0, ${rows}).at(-1).getBoundingClientRect(); return l.bottom; })()`);
+  const b = band(t.y - 24, li + 16);
+  return { ...b, x: t.x - 28, width: t.w + 56 }; // 본문 폭만(좌우 빈 여백 빼기)
+};
 try {
   await p.goto(B + "/");
-  await p.mark([box(await R(".hero-search"), 1), box(await p.eval(`(() => { const a = [...document.querySelectorAll(".hero-examples > *")]; const f = a[0].getBoundingClientRect(), l = a.at(-1).getBoundingClientRect(); return { x: f.left, y: Math.min(f.top, l.top), w: l.right - f.left, h: Math.max(f.height, l.height) }; })()`), 2)]);
-  await p.shot("shots/01_home.png");
+  const hero = await p.eval("(() => { const e = document.querySelector('.hero-examples').getBoundingClientRect(); return e.bottom; })()");
+  const ex = await p.eval(`(() => { const a = [...document.querySelectorAll(".hero-examples > *")]; const f = a[0].getBoundingClientRect(), l = a.at(-1).getBoundingClientRect(); return { x: f.left, y: Math.min(f.top, l.top), w: l.right - f.left, h: Math.max(f.height, l.height) }; })()`);
+  await p.mark([box(await R(".org-pick"), 1), box(await R(".hero-search input"), 2), box(await R(".hero-search button"), 3, 0, "r"), box(ex, 4)]);
+  await p.shot("shots/01_home.png", band(0, hero + 40));
   await p.unmark();
-  await p.eval("window.scrollTo(0, document.body.scrollHeight)");
+
+  // 첫 화면 아래 안내(관계 종류 카드와 쓰는 법)
+  await p.eval("document.querySelector('.home-body').scrollIntoView({ block: 'start' })");
   await p.sleep(500);
-  await p.shot("shots/02_home_intro.png");
+  const hb = await R(".home-body");
+  await p.shot("shots/02_home_intro.png", { x: hb.x, y: hb.y, width: hb.w, height: Math.min(hb.h, 900 - hb.y) });
   await p.eval("window.scrollTo(0, 0)");
+  await p.sleep(300);
+
+  // 검색어 넣기
   await p.clickSel(".hero-search input");
   await p.type("주민등록");
-  await p.mark([box(await R(".hero-search input"), 1), box(await R(".hero-search button"), 2)]);
-  await p.shot("shots/03_search_typed.png");
-
-  await p.goto(B + "/?q=" + encodeURIComponent("개인정보"));
-  await p.eval("window.scrollTo(0, document.querySelector('.src-tabs').getBoundingClientRect().top + scrollY - 140)");
-  await p.sleep(400);
-  await p.mark([box(await R(".src-tabs"), 1, 2), box(await R(".search-head h2"), 2), box(await R(".search-opts"), 3), box(await R(".hits li"), 4)]);
-  await p.shot("shots/04_search_law.png");
+  const form = await R(".hero-search");
+  await p.mark([box(await R(".hero-search input"), 1), box(await R(".hero-search button"), 2, 0, "r")]);
+  await p.shot("shots/03_search_typed.png", { x: form.x - 40, y: form.y - 60, width: form.w + 80, height: form.h + 120 });
   await p.unmark();
-  const so = await R(".search-head");
-  await p.shot("shots/05_search_opts.png", { x: so.x - 10, y: so.y - 10, width: so.w + 20, height: so.h + 20 });
+
+  // 소관기관 고르기: 중앙행정기관 → 행정안전부(소속기관 상자가 생김)
+  await p.goto(B + "/");
+  await pick("기관 구분", "c");
+  await p.sleep(400);
+  await pick("부처", "행정안전부");
+  await p.sleep(400);
+  const sels = await p.eval(`[...document.querySelectorAll('.org-pick select')].map((s) => { const r = s.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })`);
+  await p.mark(sels.map((r, i) => box(r, i + 1, 2)));
+  const form2 = await R(".hero-search");
+  await p.shot("shots/05_org_pick.png", { x: form2.x - 40, y: form2.y - 60, width: form2.w + 80, height: form2.h + 120 });
+  await p.unmark();
+
+  // 기관만 고르고 검색어 없이 찾은 결과
+  await p.goto(B + "/?g=c&a1=" + encodeURIComponent("행정안전부"));
+  await toTabs();
+  await p.mark([box(await R(".src-tabs"), 1, 2), box(await R(".search-head h2"), 2), box(await R(".hits li"), 3)]);
+  await p.shot("shots/05b_org_result.png", await resultBand(6));
+  await p.unmark();
+
+  // 법령 탭 결과
+  await p.goto(B + "/?q=" + encodeURIComponent("개인정보"));
+  await toTabs();
+  await p.mark([box(await R(".src-tabs"), 1, 2), box(await R(".search-head h2"), 2), box(await R(".search-opts"), 3, 0, "r"), box(await R(".hits li"), 4)]);
+  await p.shot("shots/04_search_law.png", await resultBand(7));
+  await p.unmark();
 
   for (const [t, f] of [["admrul", "06_search_admrul"], ["ordin", "07_search_ordin"]]) {
     await p.goto(B + `/?q=${encodeURIComponent("주민등록")}&t=${t}`);
-    await p.eval("window.scrollTo(0, document.querySelector('.src-tabs').getBoundingClientRect().top + scrollY - 140)");
-    await p.sleep(400);
+    await toTabs();
     const tabs = await p.eval(`[...document.querySelectorAll('.src-tabs a')].map(a => { const r = a.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, cur: a.getAttribute('aria-current') }; })`);
     const cur = tabs.find((x) => x.cur === "page");
-    await p.mark([box(cur, 1), box(await R(".search-opts"), 2), box(await R(".hits li"), 3)]);
-    await p.shot(`shots/${f}.png`);
+    await p.mark([box(cur, 1), box(await R(".search-opts"), 2, 0, "r"), box(await R(".hits li"), 3)]);
+    await p.shot(`shots/${f}.png`, await resultBand(7));
     await p.unmark();
   }
   await p.goto(B + "/?q=" + encodeURIComponent("빈집"));
   await p.eval("document.querySelector('.pend-laws').scrollIntoView({ block: 'center' })");
   await p.sleep(400);
-  await p.mark([box(await R(".pend-laws"), 1, 6)]);
-  await p.shot("shots/08_search_pending.png");
+  const pl = await R(".pend-laws"), sh = await R(".search-head");
+  await p.mark([box(pl, 1, 6)]);
+  await p.shot("shots/08_search_pending.png", { ...band(sh.y - 20, pl.y + pl.h + 40), x: pl.x - 28, width: pl.w + 56 });
 } finally { await p.close(); }

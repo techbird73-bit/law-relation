@@ -1,10 +1,12 @@
 // 매뉴얼 캡처 2: 법령 관계도 화면(주민등록법 제29조의2 중심), 시행예정 비교(근로기준법), 행정규칙·자치법규 문서 관계도
 import { launch } from "./cdp.mjs";
 const B = "https://kor-lawweave.app";
-const p = await launch({ width: 1920, height: 1080, scale: 1.5 });
+const p = await launch({ width: 1440, height: 900, scale: 2 });
 const R = (sel, text) => p.rect(sel, text);
 const box = (r, n, pad = 0, nx) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n, nx });
 const clipOf = (r, pad = 8) => ({ x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: r.w + pad * 2, height: r.h + pad * 2 });
+// 상세 칸은 세로로 길어 슬라이드에서 작아지므로 위쪽(보여 줄 부분)만 자른다
+const detailClip = (r) => ({ ...clipOf(r, 4), height: Math.min(r.h + 8, 440) });
 // 마인드맵 노드의 화면 위치(가로·세로·크기)
 const nodeRect = (pred) => p.eval(`(() => { const el = document.querySelector('#cy'), cy = el._cyreg.cy, c = el.getBoundingClientRect();
   const n = cy.nodes().filter(${pred})[0]; if (!n) return null; const b = n.renderedBoundingBox();
@@ -26,7 +28,7 @@ try {
   await p.sleep(500);
   const tb = await R(".tabbar"), pop = await R(".helppop");
   await p.mark([box(await R('button.help[aria-label="위임 설명"]'), 1, 2)]);
-  await p.shot("shots/10_help_pop.png", { x: 0, y: tb.y - 10, width: 1920, height: pop.y + pop.h - tb.y + 30 });
+  await p.shot("shots/10_help_pop.png", { x: 0, y: tb.y - 10, width: 1080, height: pop.y + pop.h - tb.y + 30 });
   await p.unmark();
   await p.key("Escape", "Escape", 27);
 
@@ -34,7 +36,7 @@ try {
   await p.clickSel("#tabs button", "인용·피인용");
   await p.sleep(800);
   await p.mark([box(await R("#tabs button", "인용·피인용"), 1)]);
-  await p.shot("shots/11_tab_select.png");
+  await p.shot("shots/11_tab_select.png", { x: 0, y: (await R(".tabbar")).y - 10, width: 1440, height: (await R(".tabbar")).h + 380 });
   await p.unmark();
   await p.clickSel("#tabs button", "전체");
 
@@ -55,22 +57,22 @@ try {
   await p.shot("shots/13_article_focus.png");
   await p.unmark();
   const dp = await R('.panel[aria-label="상세"]');
-  await p.shot("shots/15_detail_all.png", clipOf(dp, 4));
+  await p.shot("shots/15_detail_all.png", detailClip(dp));
   await p.eval(`document.querySelector('#d-why').scrollIntoView({ block: 'start' })`);
   await p.sleep(500);
-  await p.shot("shots/16_detail_reasons.png", clipOf(dp, 4));
+  await p.shot("shots/16_detail_reasons.png", detailClip(dp));
 
   // 오른쪽 영향받는 조문 하나 누르기
   const leaf = await clickNode("n => n.hasClass('leaf') && String(n.data('label')).startsWith('제49조의2')");
   await p.mark([box(leaf, 1, 3)]);
-  await p.shot("shots/17_node_click.png");
+  await p.shot("shots/17_node_click.png", clipOf(await R(".graph-wrap"), 4));
   await p.unmark();
   await p.eval(`document.querySelector('#d-sel').scrollIntoView({ block: 'start' })`);
   await p.sleep(400);
-  await p.shot("shots/18_detail_selected.png", clipOf(dp, 4));
+  await p.shot("shots/18_detail_selected.png", detailClip(dp));
   await p.eval(`document.querySelector('#d-why').scrollIntoView({ block: 'start' })`);
   await p.sleep(400);
-  await p.shot("shots/19_detail_reason.png", clipOf(dp, 4));
+  await p.shot("shots/19_detail_reason.png", detailClip(dp));
   await p.clickSel("#detail button", "관계 전부 보기").catch(() => {});
 
   // 소관기관 접기와 모두 펼치기
@@ -85,24 +87,24 @@ try {
 
   // 필요도 '하'도 보기
   await p.mark([box(await R("#filters label"), 1)]);
-  await p.shot("shots/21_weak_filter.png", { x: 0, y: (await R(".tabbar")).y - 10, width: 1920, height: (await R(".tabbar")).h + 20 });
+  await p.shot("shots/21_weak_filter.png", { x: 0, y: (await R(".tabbar")).y - 10, width: 800, height: (await R(".tabbar")).h + 20 });
   await p.unmark();
 
   // 자치법규 묶음
   const ord = await clickNode("n => n.id().startsWith('O:')");
   await p.mark([box(ord, 1, 3)]);
-  await p.shot("shots/22_ordin_bundle.png");
+  await p.shot("shots/22_ordin_bundle.png", clipOf(await R(".graph-wrap"), 4));
   await p.unmark();
   await p.eval(`document.querySelector('#d-sel').scrollIntoView({ block: 'start' })`);
   await p.sleep(400);
   await p.mark([box(await R("#detail button.org"), 1, 2)]);
-  await p.shot("shots/23_ordin_detail.png", clipOf(dp, 4));
+  await p.shot("shots/23_ordin_detail.png", detailClip(dp));
   await p.unmark();
   await p.clickSel("#detail button.org");
   await p.sleep(1500);
   await p.eval(`document.querySelector('#d-why').scrollIntoView({ block: 'start' })`);
   await p.sleep(400);
-  await p.shot("shots/24_ordin_text.png", clipOf(dp, 4));
+  await p.shot("shots/24_ordin_text.png", detailClip(dp));
 
   // 마우스 휠로 줄여 전체를 본 모습
   await p.clickSel("#list button", "제29조의2 전입세대");
