@@ -243,7 +243,6 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .orgtools { display: flex; gap: 6px; align-items: center; margin: 8px 0 4px; flex-wrap: wrap; }
 .orgtools .btn { font-size: .78rem; padding: 2px 8px; }
 .orgtools label { margin-left: auto; color: var(--muted); font-size: .78rem; display: flex; gap: 4px; align-items: center; }
-.orggrp { color: var(--muted); font-size: .75rem; margin: 10px 4px 2px; }
 .orgrow { display: flex; gap: 8px; align-items: center; padding: 4px; border-radius: 5px; cursor: pointer; }
 .orgrow:hover { background: var(--accent-soft); }
 .orgrow.sub { padding-left: 24px; }
