@@ -9,6 +9,33 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
   const query = api ?? `name=${encodeURIComponent(name)}`;
   const root = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ok" | string>("loading");
+  // 연관법령카드는 만드는 데 15~30초 걸린다(11-22 운영 측정: 지방자치법 30초). 브라우저에 맡기면 그동안 아무 표시가 없어 직접 받아 저장한다
+  const [card, setCard] = useState<"" | "busy" | string>("");
+  const cardHref = `/api/card?name=${encodeURIComponent(name)}`;
+  const downloadCard = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // 새 탭·새 창으로 여는 클릭은 브라우저에 맡긴다
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    if (card === "busy") return;
+    setCard("busy");
+    try {
+      const res = await fetch(cardHref);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `카드를 만들지 못했습니다(${res.status})`);
+      }
+      const file = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "") || `${name}_연관법령카드.xlsx`;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setCard("");
+    } catch (err) {
+      setCard(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   useEffect(() => {
     let dispose: (() => void) | undefined;
@@ -43,7 +70,7 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
         <span className="sub" id="summary"></span>
         {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
         {kindLabel && <span className="tag doc-kind">{kindLabel}</span>}
-        {!api && <a className="btn card-dl" href={`/api/card?name=${encodeURIComponent(name)}`} download
+        {!api && <a className="btn card-dl" href={cardHref} download onClick={downloadCard} aria-busy={card === "busy"}
           title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">
           {/* 표 문서 위에 아래 화살표: 엑셀 파일을 내려받는다는 뜻 */}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -54,6 +81,7 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           연관법령카드 내려받기
           <span className="tag">XLSX</span>
         </a>}
+        {card && card !== "busy" && <span className="sub" role="alert">{card}</span>}
         {state !== "ok" && state !== "loading" && state !== "empty" && <span className="sub" role="status">{state}</span>}
         <form action="/" className="searchform mini" role="search">
           <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
@@ -100,6 +128,9 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
       </main>
       {state === "loading" && (
         <Loader label={`${name} 관계도를 엮고 있습니다`} sub="관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." />
+      )}
+      {card === "busy" && (
+        <Loader label={`${name} 연관법령카드를 만들고 있습니다`} sub="조문이 많은 법령은 30초쯤 걸릴 수 있습니다. 다 만들면 바로 내려받습니다." />
       )}
     </div>
   );
