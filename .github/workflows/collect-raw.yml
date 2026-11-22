@@ -4,7 +4,10 @@ name: 매일 갱신
 
 on:
   schedule:
-    - cron: "0 18 * * *"    # 매일 한국시각 03:00 (UTC 18:00, 2026-11-19 사용자 요청. 정각은 GitHub 혼잡으로 늦게 시작될 수 있다)
+    # GitHub은 정각에 몰리는 예약을 몇 시간씩 늦추거나 빠뜨린다(공식 문서. 03:00 예약이 11-21 08:50, 11-22 07:57에야 시작).
+    # 그래서 정각을 비키고(02:23), 빠지거나 늦을 때를 대비해 예비 실행(08:13)을 둔다. 그날 갱신이 끝났으면 예비 실행은 건너뛴다(done_today.py)
+    - cron: "23 17 * * *"   # 한국시각 02:23 (UTC 17:23)
+    - cron: "13 23 * * *"   # 한국시각 08:13 예비 (UTC 23:13)
   workflow_dispatch:
     inputs:
       sources:
@@ -43,7 +46,12 @@ jobs:
         run: python -m unittest discover -s tests
       - name: 목록 날짜(한국시각)
         run: echo "LIST_DATE=$(TZ=Asia/Seoul date +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: 오늘 이미 갱신했나(예약 실행만)
+        id: check
+        if: github.event_name == 'schedule'
+        run: python pipeline/done_today.py --list-date "$LIST_DATE"
       - name: 수집 실행
+        if: steps.check.outputs.done != 'true'
         run: >
           python pipeline/collect_raw.py
           --storage supabase
@@ -52,7 +60,7 @@ jobs:
           --list-date "$LIST_DATE"
           --max-minutes 200
       - name: DB 갱신
-        if: ${{ (inputs.update || 'run') != 'skip' }}
+        if: ${{ (inputs.update || 'run') != 'skip' && steps.check.outputs.done != 'true' }}
         run: >
           python pipeline/daily_update.py
           --list-date "$LIST_DATE"
