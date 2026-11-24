@@ -193,7 +193,7 @@ grant select on run_log, job_checkpoints to web_reader;
 create policy web_reader_read on run_log for select to web_reader using (true);
 create policy web_reader_read on job_checkpoints for select to web_reader using (true);
 
--- 사용자 이용 기록(2026-11-24 작성, 운영 DB에는 아직 적용하지 않음). 검색·관계도 열기·연관법령카드 내려받기를 한 줄씩 쌓아 관리 화면에서 통계로 본다.
+-- 사용자 이용 기록(2026-11-24 운영 DB 적용). 검색·관계도 열기·연관법령카드 내려받기를 한 줄씩 쌓아 관리 화면에서 통계로 본다.
 -- 개인정보(IP·쿠키·브라우저 정보)는 남기지 않는다. 화면(web_reader)은 이 표에만 쓰기 권한을 받는다
 create table usage_events (
   id      bigserial primary key,
