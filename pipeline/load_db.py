@@ -39,6 +39,7 @@ def law_row(source: str, parsed: dict, status: str | None = None) -> dict:
         "source": source, "source_id": law["법령ID"], "mst": law["MST"], "name": law["법령명"],
         "short_name": law["약칭"] or None, "kind": law["법종구분"] or None, "authority": law["소관부처"] or None,
         "promulgated_at": to_date(law["공포일자"]), "effective_at": effective,
+        "change_type": law.get("제개정구분") or None,
         # 행정규칙 목록에는 연혁(옛 버전)도 섞여 있어 현행여부=N이면 연혁으로 둔다.
         # 현행 목록에서 온 판은 시행일자가 오늘 뒤여도 현행이다. 단계 시행 법령(건축법 등)은 본문 시행일자에
         # 늦은 날짜가 적혀 있어, 날짜로 '시행예정'을 붙였더니 1,209개가 웹에서 빠졌다(2026-11-19)

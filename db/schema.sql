@@ -15,6 +15,7 @@ create table laws (
   system_group   text,                       -- 법률·시행령·시행규칙을 묶는 체계번호
   promulgated_at date,
   effective_at   date,
+  change_type    text,                       -- 제개정구분(제정·일부개정·전부개정·타법개정 등, 법제처 목록 값. 2026-11-24 추가)
   status         text not null default '현행' check (status in ('현행', '시행예정', '폐지', '연혁')),
   raw_path       text,                       -- Storage에 보관한 원본 응답 경로
   fetched_at     timestamptz not null default now(),

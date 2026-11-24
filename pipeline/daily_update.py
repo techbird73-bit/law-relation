@@ -80,6 +80,8 @@ def parse_item(source: str, item: dict, storage):
     xml = gzip.decompress(storage.get(key)).decode("utf-8")
     parsed = PARSERS[source](xml)
     parsed["law"]["MST"] = lawapi.version_keys(source, item)[1]
+    # 제개정구분은 목록 값을 쓴다(자치법규 본문은 다른 항목에 다르게 적혀 있다)
+    parsed["law"]["제개정구분"] = item.get("제개정구분명") or parsed["law"].get("제개정구분", "")
     if source == "ordin":
         parsed["law"]["법종구분"] = item.get("자치법규종류", "")
     tables = extract_tables(xml) if source in ("law", "admrul") else []
