@@ -12,6 +12,7 @@
   "dependencies": {
     "cytoscape": "^3.30.2",
     "exceljs": "^4.4.0",
+    "jspdf": "^4.2.1",
     "next": "15.5.29",
     "pg": "^8.23.1",
     "react": "19.1.0",

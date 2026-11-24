@@ -6,6 +6,7 @@ import { baseName, misleadingKind } from "./labels";
 import { kindNo } from "./cardRows";
 import { TAB_HELP } from "./tabHelp";
 import { highlight } from "./highlight";
+import { composeCanvas, exportFileName, savePdf, savePng } from "./graphExport";
 import ORG_PARENTS from "./orgParents.json";
 
 export function mount(root: HTMLElement, D: Graph): () => void {
@@ -947,6 +948,32 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   function render() { const h = fromHash(location.hash.slice(1)); if (D.articles[h]) focus(h); else overview(); }
   const onOverview = () => overview();
   $("overview").addEventListener("click", onOverview);
+  // PNG·PDF 저장: 지금 보이는 관계도(고른 조문 중심 또는 법령 전체)를 화면 밖 부분까지 통째로 내려받는다
+  const onSave = async (ev: Event) => {
+    const btn = ev.currentTarget as HTMLButtonElement, ext = btn.dataset.save as "png" | "pdf";
+    if (!cy || btn.disabled) return;
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "만드는 중…";
+    try {
+      const a = current ? D.articles[current] : null;
+      const view = a ? `${lawName(a.law)} ${a.label} 중심` : "법령 전체";
+      const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+      const title = $("title").textContent ?? "";
+      const canvas = await composeCanvas(cy, `${title} · ${view}`, `${day} 기준 · 화살표와 색은 관계 종류(인용·위임·특례 등) · KorLawWeave kor-lawweave.app`,
+        { bg: css("panel") || "#fff", ink: css("ink") || "#000", muted: css("muted") || "#555", font: css("font-text") || "sans-serif" });
+      await (ext === "png" ? savePng : savePdf)(canvas, exportFileName([title, view, day.replaceAll("-", "")], ext));
+      btn.textContent = label;
+    } catch (e) {
+      console.error("관계도 저장 실패:", e);
+      btn.textContent = "저장 실패";
+      setTimeout(() => { btn.textContent = label; }, 2500);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  const saveBtns = [...root.querySelectorAll<HTMLButtonElement>("[data-save]")];
+  saveBtns.forEach((b) => b.addEventListener("click", onSave));
   window.addEventListener("hashchange", render);
   const mq = matchMedia("(prefers-color-scheme: dark)");
   const restyle = () => cy && cy.style(style());
@@ -964,6 +991,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     search.removeEventListener("input", onSearch);
     $("foldall").removeEventListener("click", onFoldAll);
     $("overview").removeEventListener("click", onOverview);
+    saveBtns.forEach((b) => b.removeEventListener("click", onSave));
     orgBtn.removeEventListener("click", onOrgBtn);
     orgPanel.removeEventListener("change", onOrgChange);
     orgPanel.removeEventListener("click", onOrgClick);
