@@ -45,6 +45,51 @@ function grouped(s: Stats): [string, [string, unknown][]][] {
   return [...GROUPS.map(([g]) => g), "그 밖의 항목"].filter((g) => out.has(g)).map((g) => [g, out.get(g)!.sort()]);
 }
 
+// 이용 통계(최근 30일). usage_events 표가 아직 없으면(운영 DB 적용 전) null을 돌려 안내 문구만 보인다
+type Usage = {
+  days: { d: string; search: number; graph: number; card: number }[];
+  terms: { target: string; n: number }[]; zero: { target: string; n: number }[];
+  graphs: { target: string; n: number }[]; cards: { target: string; n: number }[];
+};
+async function usageStats(): Promise<Usage | null> {
+  const recent = "at > now() - interval '30 days'";
+  const top = (kind: string, extra = "") =>
+    q<{ target: string; n: number }>(
+      `select target, count(*)::int n from usage_events where ${recent} and kind = '${kind}' ${extra} group by 1 order by 2 desc, 1 limit 20`);
+  try {
+    const [days, terms, zero, graphs, cards] = await Promise.all([
+      q<Usage["days"][number]>(
+        `select to_char(at at time zone 'Asia/Seoul', 'MM-DD') d, count(*) filter (where kind = 'search')::int search, ` +
+        `count(*) filter (where kind = 'graph')::int graph, count(*) filter (where kind = 'card')::int card ` +
+        `from usage_events where ${recent} group by 1 order by 1 desc`),
+      top("search", "and target <> ''"),
+      top("search", "and target <> '' and detail->'results' = '0'::jsonb"),  // 글자로 바꿔 비교하면 이상한 값 하나에 화면이 깨진다
+      top("graph"),
+      top("card"),
+    ]);
+    return { days, terms, zero, graphs, cards };
+  } catch (e) {
+    if ((e as { code?: string }).code === "42P01") return null; // 표 없음
+    throw e;
+  }
+}
+
+function TopTable({ title, rows, unit = "번" }: { title: string; rows: { target: string; n: number }[]; unit?: string }) {
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  return (
+    <section>
+      <h2>{title}</h2>
+      <table className="admin-table wrap">
+        <thead><tr><th>이름</th><th>{unit}</th><th></th></tr></thead>
+        <tbody>
+          {rows.map((r) => <tr key={r.target}><td>{r.target}</td><td>{num(r.n)}</td><td className="bar-cell"><Bar value={r.n} max={max} /></td></tr>)}
+          {!rows.length && <tr><td colSpan={3}>기록 없음</td></tr>}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function Bar({ value, max, warn = false }: { value: number; max: number; warn?: boolean }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return <span className={`admin-bar${warn ? " bad" : ""}`}><i style={{ width: `${pct}%` }} /></span>;
@@ -52,7 +97,7 @@ function Bar({ value, max, warn = false }: { value: number; max: number; warn?: 
 
 export default async function AdminPage() {
   const month = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit" }).format(new Date());
-  const [runs, collects, watches, fails, cks, docs, est, [db], sizes, recent, pend, [past], [cache], bigCaches] = await Promise.all([
+  const [usage, [runs, collects, watches, fails, cks, docs, est, [db], sizes, recent, pend, [past], [cache], bigCaches]] = await Promise.all([usageStats(), Promise.all([
     q<Run>("select * from run_log where job = 'daily_update' order by finished_at desc limit 30"),
     q<Run>("select * from run_log where job = 'collect_raw' order by finished_at desc limit 30"),
     q<Run>("select * from run_log where job = 'watch' order by finished_at desc limit 14"),
@@ -71,7 +116,8 @@ export default async function AdminPage() {
     q<{ n: number }>("select count(*)::int n from laws where status = '시행예정' and effective_at < (now() at time zone 'Asia/Seoul')::date"),
     q<{ n: number; last: Date; first: Date; edges: number }>("select count(*)::int n, max(built_at) last, min(built_at) first, sum(n_edges)::float8 edges from graph_cache"),
     q<{ name: string; n_edges: number; built_at: Date }>("select name, n_edges, built_at from graph_cache order by n_edges desc limit 10"),
-  ]);
+  ])]);
+  const usageMax = Math.max(1, ...(usage?.days ?? []).map((d) => d.search + d.graph + d.card));
 
   const ck = Object.fromEntries(cks.map((c) => [c.job, c]));
   const daily = ck["daily_update"];
@@ -362,6 +408,32 @@ export default async function AdminPage() {
           </table>
         </section>
       </div>
+
+      <h2>이용 통계 <small>(최근 30일 · 검색·관계도 열기·카드 내려받기 횟수, 방문자 수는 세지 않음)</small></h2>
+      {!usage ? (
+        <p className="admin-note">이용 기록 표(usage_events)가 아직 운영 DB에 없습니다. db/schema.sql 끝의 표를 만들면 이때부터 쌓입니다.</p>
+      ) : (
+        <>
+          <table className="admin-table">
+            <thead><tr><th>날짜</th><th>검색</th><th>관계도</th><th>카드</th><th></th></tr></thead>
+            <tbody>
+              {usage.days.map((d) => (
+                <tr key={d.d}><td>{d.d}</td><td>{num(d.search)}</td><td>{num(d.graph)}</td><td>{num(d.card)}</td>
+                  <td className="bar-cell"><Bar value={d.search + d.graph + d.card} max={usageMax} /></td></tr>
+              ))}
+              {!usage.days.length && <tr><td colSpan={5}>기록 없음</td></tr>}
+            </tbody>
+          </table>
+          <div className="admin-grid">
+            <TopTable title="많이 찾은 검색어 20" rows={usage.terms} />
+            <TopTable title="결과가 0건이었던 검색어 20" rows={usage.zero} />
+          </div>
+          <div className="admin-grid">
+            <TopTable title="많이 연 관계도 20" rows={usage.graphs} />
+            <TopTable title="연관법령카드를 많이 내려받은 법령 20" rows={usage.cards} />
+          </div>
+        </>
+      )}
 
       <p className="admin-note">실패한 줄에 마우스를 올리면 오류 내용이 보입니다. 실패하거나 갱신이 늦으면 GitHub 이슈로도 알림이 갑니다.</p>
     </main>

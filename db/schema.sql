@@ -192,3 +192,19 @@ alter table run_log enable row level security;
 grant select on run_log, job_checkpoints to web_reader;
 create policy web_reader_read on run_log for select to web_reader using (true);
 create policy web_reader_read on job_checkpoints for select to web_reader using (true);
+
+-- 사용자 이용 기록(2026-11-24 작성, 운영 DB에는 아직 적용하지 않음). 검색·관계도 열기·연관법령카드 내려받기를 한 줄씩 쌓아 관리 화면에서 통계로 본다.
+-- 개인정보(IP·쿠키·브라우저 정보)는 남기지 않는다. 화면(web_reader)은 이 표에만 쓰기 권한을 받는다
+create table usage_events (
+  id      bigserial primary key,
+  at      timestamptz not null default now(),
+  kind    text not null check (kind in ('search', 'graph', 'card')),
+  target  text not null,                  -- 검색어(기관만 고른 검색은 빈 문자열) 또는 법령·문서 이름
+  detail  jsonb not null default '{}'     -- search: 결과 수(results)·기관 범위(scope) / graph: 문서(doc)
+);
+create index usage_events_at on usage_events (at);
+alter table usage_events enable row level security;
+grant select, insert on usage_events to web_reader;
+grant usage on sequence usage_events_id_seq to web_reader;
+create policy web_reader_read on usage_events for select to web_reader using (true);
+create policy web_reader_write on usage_events for insert to web_reader with check (true);

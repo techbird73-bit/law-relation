@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Graph } from "@/lib/graph";
 import Loader from "../../Loader";
+import { track } from "../../Track";
 
 // api를 주면 그 질의로 받는다(행정규칙·자치법규: doc=출처:문서ID). 연관법령카드(엑셀)는 법령 체계만 만든다
 export default function GraphView({ name, api, kindLabel }: { name: string; api?: string; kindLabel?: string }) {
@@ -32,6 +33,7 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setCard("");
+      track("card", name);
     } catch (err) {
       setCard(err instanceof Error ? err.message : String(err));
     }
@@ -47,6 +49,8 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
         const body = await res.json();
         if (!res.ok) throw new Error(body.error || `불러오기 실패(${res.status})`);
         // 법제처 원본에 본문 조문이 없는 문서(첨부파일로만 내거나 부칙만 있음, 행정규칙·자치법규 약 1,200건)는 빈 관계도 대신 까닭을 알린다
+        // 이용 기록: 관계도를 연 것으로 센다(조문이 없는 문서도 연 것). 행정규칙·자치법규는 문서 열쇠도 남긴다
+        if (alive) track("graph", name, api ? { doc: new URLSearchParams(api).get("doc") ?? api } : {});
         if (!Object.keys((body as Graph).articles ?? {}).length) {
           if (alive) setState("empty");
           return;
@@ -60,7 +64,7 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
       }
     })();
     return () => { alive = false; dispose?.(); };
-  }, [query]);
+  }, [query, name, api]);
 
   return (
     <div className="graph-page" ref={root}>

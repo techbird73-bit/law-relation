@@ -8,6 +8,7 @@ import HitLink from "./HitLink";
 import ScrollToResults from "./ScrollToResults";
 import SearchForm from "./SearchForm";
 import SearchOptions from "./SearchOptions";
+import Track from "./Track";
 
 // 배경의 별자리 모양 관계망(꾸밈). 점 = 조문, 선 = 관계
 const DOTS: [number, number, number][] = [
@@ -103,6 +104,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       </section>
       <div className="home-body">
         {active && <ScrollToResults token={[q, g, a1, a2, t].join("|")} />}
+        {/* 이용 기록: 검색 한 번에 한 건(탭·정렬·더 보기는 값이 같아 다시 보내지 않는다). 결과 수는 세 탭 합계 */}
+        {active && <Track kind="search" target={q} detail={{ results: all.length + adm.all + ord.all, ...(scope && { scope }) }} />}
         {active && (
           <nav className="src-tabs" aria-label="검색 대상">
             {TABS.map(([k, label, sub]) => (
