@@ -79,7 +79,7 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 @media (max-width: 640px) { .hero h1 .seal { display: none; } }
 .hero h1 em { font-style: normal; background: linear-gradient(90deg, #8ab8ff, #7fe0c0 60%, #f0c27a); -webkit-background-clip: text;
   background-clip: text; color: transparent; }
-.hero-sub { max-width: 36em; margin: 0 0 26px; color: #c3d1e6; font-size: 1.08rem; line-height: 1.7; }
+.hero-sub { max-width: none; margin: 0 0 26px; color: #c3d1e6; font-size: 1.08rem; line-height: 1.7; }
 .hero-search { margin: 0; max-width: 980px; flex-wrap: wrap; }
 .hero-search input { flex: 1 1 260px; }
 .org-pick { display: flex; gap: 6px; flex-wrap: wrap; }
