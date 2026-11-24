@@ -2,6 +2,7 @@
 import "server-only";
 import { q } from "./db";
 import { groupSystems, type LawRow, type SortKey, type SystemHit } from "./searchSort";
+import { groupRecent, type RecentDay, type RecentRow } from "./recentLaws";
 
 export type { SystemHit };
 
@@ -66,6 +67,21 @@ export async function searchDocs(term: string, source: DocSource, sort: SortKey,
 
 // 현행본이 없는 시행예정 법령(새로 만들어져 아직 시행 전). 관계도가 없어 검색 결과 아래에 이름·시행일만 안내한다
 export type PendingLaw = { name: string; authority: string; effective: string };
+// 첫 화면 '최근 공포된 법령': 공포일이 있는 최근 5일(주말·공휴일은 건너뜀)의 법률·시행령·시행규칙
+export async function recentLaws(): Promise<RecentDay[]> {
+  const rows = await q<RecentRow>(
+    `with d as (select distinct promulgated_at from laws
+                where source = 'law' and status in ('현행', '시행예정') and promulgated_at <= (now() at time zone 'Asia/Seoul')::date
+                order by 1 desc limit 5)
+     select l.name, coalesce(l.kind, '') as kind, coalesce(l.authority, '') as authority, coalesce(l.change_type, '') as change,
+            to_char(l.promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(l.effective_at, 'YYYY-MM-DD') as effective,
+            exists (select 1 from laws c where c.source = 'law' and c.status = '현행' and c.name = l.name) as current
+     from laws l
+     where l.source = 'law' and l.status in ('현행', '시행예정') and l.promulgated_at in (select promulgated_at from d)`,
+  );
+  return groupRecent(rows);
+}
+
 export async function searchPending(term: string, orgs: string[] | null = null): Promise<PendingLaw[]> {
   const t = term.trim();
   if (!t && !orgs) return [];

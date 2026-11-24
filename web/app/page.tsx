@@ -1,7 +1,8 @@
 // 첫 화면: LawWeave 표어와 검색. 법령(체계)·행정규칙·자치법규를 이름으로 찾아 관계도로 들어간다
 import Link from "next/link";
 import { orgScope, orgTree, scopeLabel, CENTRAL_TYPES } from "@/lib/orgs";
-import { searchDocs, searchPending, searchSystems, type DocResult } from "@/lib/search";
+import type { RecentLaw } from "@/lib/recentLaws";
+import { recentLaws, searchDocs, searchPending, searchSystems, type DocResult } from "@/lib/search";
 import { isSort } from "@/lib/searchSort";
 import { LogoMark, Wordmark } from "./Logo";
 import HitLink from "./HitLink";
@@ -56,6 +57,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const [orgs, tree] = await Promise.all([orgScope(g, a1, a2), orgTree()]);
   const scope = orgs ? scopeLabel(g, a1, a2) : "";
   const active = !!(q || orgs);
+  // 검색하지 않은 첫 화면에서만 최근 공포 법령을 보여 준다. 실패해도 첫 화면은 뜨게 한다
+  const recent = active ? [] : await recentLaws().catch((e) => { console.error("최근 법령 실패:", e); return []; });
   const tParam = one(sp.t);
   const asked = TABS.some(([k]) => k === tParam) ? (tParam as Tab) : null;
   const n = Math.max(PAGE, Math.floor(Number(one(sp.n)) / PAGE) * PAGE || PAGE);
@@ -180,6 +183,25 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
             </ul>
           </section>
         )}
+        {recent.length > 0 && (
+          <section className="recent" aria-labelledby="recent-title">
+            <h2 className="sec-title" id="recent-title">최근 공포된 법령 <span>법률·시행령·시행규칙 · 공포일 기준 최근 5일 · 이름을 누르면 관계도로 갑니다</span></h2>
+            {recent.map((d) => (
+              <div className="recent-day" key={d.date}>
+                <h3>{d.date} 공포 <span>{d.laws.length + d.byOther.length}건</span></h3>
+                <ul>
+                  {d.laws.map((l) => <RecentItem key={l.name + l.change} law={l} />)}
+                </ul>
+                {d.byOther.length > 0 && (
+                  <details>
+                    <summary>다른 법령 개정에 따라 함께 바뀐 법령(타법개정) {d.byOther.length}건</summary>
+                    <ul>{d.byOther.map((l) => <RecentItem key={l.name} law={l} />)}</ul>
+                  </details>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
         <h2 className="sec-title">무엇을 이어 주나요</h2>
         <ul className="kinds">
           {KIND_CARDS.map(([name, color, desc]) => (
@@ -197,5 +219,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
         </ol>
       </div>
     </main>
+  );
+}
+
+// 최근 공포 법령 한 줄: 이름(관계도 링크) · 제개정 구분 · 종류·소관 · 시행일. 아직 시행 전인 새 법령은 관계도가 없어 링크를 걸지 않는다
+function RecentItem({ law }: { law: RecentLaw }) {
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const eff = law.effective.map((e) => (e.startsWith("9999") ? "시행일 미정" : e > today ? `${e} 시행 예정` : `${e} 시행`)).join(", ");
+  return (
+    <li>
+      {law.href ? <HitLink href={law.href}>{law.name}</HitLink> : <b title="아직 시행 전이라 관계도가 없습니다">{law.name}</b>}
+      {law.change && <span className={`tag change${law.change === "제정" ? " new" : ""}`}>{law.change}</span>}
+      <span className="sub">{[law.kind, law.authority].filter(Boolean).join(" · ")}</span>
+      {eff && <span className="sub dates">{eff}</span>}
+    </li>
   );
 }
