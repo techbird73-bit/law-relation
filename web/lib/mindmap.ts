@@ -62,8 +62,9 @@ export function mount(root: HTMLElement, D: Graph): () => void {
 
   $("title").textContent = `${D.system} 관계도`;
   const ownCount = Object.keys(D.articles).length;
-  $("summary").textContent =
-    `${OWN.map((l) => l.name).join(" · ")} 조문 ${ownCount}개 · 관계 ${edgeCount(D.edges).toLocaleString()}개 · 연결 법령 ${D.laws.length - OWN.length}개`;
+  // 상단 관계 수는 '전체' 탭 숫자와 같게 둔다(paintTabs가 채움). 예전에는 숨긴 내부 인용·필요도 '하'까지 세어 탭과 달라 보였다(11-25)
+  const setSummary = (n: number) => { $("summary").textContent =
+    `${OWN.map((l) => l.name).join(" · ")} 조문 ${ownCount}개 · 관계 ${n.toLocaleString()}개 · 연결 법령 ${D.laws.length - OWN.length}개`; };
 
   // 관계 종류 탭(2026-11-17 사용자 요청으로 체크박스를 탭으로 바꿈). '전체'는 처음 화면과 같은 묶음, 나머지는 그 종류만 보인다
   const tabs = $("tabs");
@@ -79,6 +80,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     tabInfo.forEach(({ g, b, color }) => {
       // '전체'는 처음 화면에 켜진 종류를 모두 더한다(자치법규 묶음 포함). 관계도의 왼쪽·오른쪽·유사 가지와 같은 체계 안 관계를 더하면 이 숫자가 된다
       const n = g === "전체" ? ALL.filter((x) => DEFAULT_ON[x]).reduce((s, x) => s + count(x), 0) : count(g);
+      if (g === "전체") setSummary(n);
       b.disabled = !n && g !== "전체";
       // 자치법규 탭은 관계 건수와 서로 다른 문서 수를 함께(문서 수가 없는 예전 캐시는 건수만)
       const docs = g === "자치법규" && D.ordin_docs != null ? ` <span class="n2">· ${D.ordin_docs.toLocaleString()}개 문서</span>` : "";
@@ -938,8 +940,21 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const fromHash = (h: string) => {
     let d = h;
     try { d = decodeURIComponent(h); } catch { return ""; } // 잘린 링크(%E 등)는 개요로
-    return d.replace(/^a-(\d+)-/, "a:$1:");
+    const id = d.replace(/^a-(\d+)-/, "a:$1:");
+    return D.articles[id] ? id : byLabel(d);
   };
+  // 사람이 쓴 해시(#제42조, #시행령 제5조, #전자정부법 시행규칙 제3조의2)도 받는다. 법령 이름을 안 쓰면 법률 → 시행령 → 시행규칙 순으로 먼저 있는 조문
+  function byLabel(d: string) {
+    const m = /^(.*?)(제\d+조(?:의\d+)?)$/.exec(d.replace(/\s+/g, ""));
+    if (!m) return "";
+    const [, pre, jo] = m;
+    for (const l of OWN) {
+      if (pre && !l.name.replace(/\s+/g, "").endsWith(pre)) continue;
+      const hit = Object.entries(D.articles).find(([, a]) => a.law === l.id && a.label.replace(/\s+/g, "") === jo);
+      if (hit) return hit[0];
+    }
+    return "";
+  }
   function setHash(id: string) {
     const h = toHash(id);
     if (location.hash.slice(1) !== h) history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
