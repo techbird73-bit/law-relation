@@ -313,7 +313,7 @@ chapter(3, "전체 아키텍처", "법제처 원본이 어떻게 수집·저장�
     [".github/workflows/", "collect-raw.yml(매일 갱신·실패 알림), watch.yml(아침 감시)"],
     ["data/", "로컬 작업 폴더(git 제외): raw/ 원본 사본, parsed/ 파싱 결과·별칭표, state/ 진행 상태, logs/ 실행 기록, exports/"],
     ["docs/", "설계·결정 문서: plan.md, relation-types.md(유형 정의), followup-7-8.md, p3/p4-design.md, manual/(사용자 매뉴얼)"],
-    ["checklist.md, context-notes.md", "할 일 체크리스트와 결정·사유 기록(작업마다 갱신). 처음 맡으면 context-notes.md부터 읽는다"],
+    ["docs/checklist.md, docs/context-notes.md", "할 일 체크리스트와 결정·사유 기록(작업마다 갱신). 처음 맡으면 docs/context-notes.md부터 읽는다"],
     [".env (git 제외)", "로컬 비밀값: LAW_OC, SUPABASE_URL, SUPABASE_SECRET_KEY, SUPABASE_DB_URL, WEB_DB_URL, ANTHROPIC_API_KEY"],
   ], [3.0, 9.4], { mono: [0] });
   add(s);
@@ -466,7 +466,7 @@ chapter(5, "데이터 흐름", "처음 한 번 만든 과정과, 매일·매월 
     if (c < 4) s.arrow(x + cw, y + ch / 2, x + cw + gx, y + ch / 2, { color: C.sub, w: 1.5 });
   });
   s.arrow(M + 4 * (cw + gx) + cw / 2, 1.75 + ch, M + cw / 2, 1.75 + ch + 0.75, { color: C.sub, w: 1.5, dash: "dash" });
-  note(s, M, 5.55, FULL, "기록", "단계마다 결정과 수치는 context-notes.md에, 통계는 data/parsed/*_report.json에 남아 있다. 개발 표본 세트는 make_devset.py(법령 전체, 행정규칙 종류별 10%, 자치법규 시도별 지자체 10%).");
+  note(s, M, 5.55, FULL, "기록", "단계마다 결정과 수치는 docs/context-notes.md에, 통계는 data/parsed/*_report.json에 남아 있다. 개발 표본 세트는 make_devset.py(법령 전체, 행정규칙 종류별 10%, 자치법규 시도별 지자체 10%).");
   add(s);
 }
 {
@@ -726,7 +726,7 @@ chapter(8, "운영", "정기 작업을 지켜보고, 수동으로 돌리고, 배
     ["DB 구조 변경", "db/schema.sql에 추가 → 승인 → 운영 DB에 그 부분만 실행 → web_reader 권한·정책 필요하면 함께", "색인 생성은 큰 표에서 오래 걸릴 수 있다"],
     ["환경변수", "Vercel 프로젝트 → Settings → Environment Variables(Production 체크) → 재배포", "값은 사람이 직접 넣는다"],
     ["도메인", "kor-lawweave.app(Vercel 구입, 첫해 무료). www는 프로젝트 Domains에 추가하고 넘기기", "새 도메인 직후 PC의 DNS 캐시로 잠시 안 열릴 수 있다"],
-    ["커밋 규칙", "한 문장으로 설명되는 단위로, 한국어 메시지 + Co-Authored-By 줄. 새 파일 첫 줄에 한국어 역할 주석. checklist.md·context-notes.md 갱신", ""],
+    ["커밋 규칙", "한 문장으로 설명되는 단위로, 한국어 메시지 + Co-Authored-By 줄. 새 파일 첫 줄에 한국어 역할 주석. docs/checklist.md·docs/context-notes.md 갱신", ""],
   ], [2.0, 7.3, 3.1], { maxSz: 11 });
   add(s);
 }
@@ -758,13 +758,13 @@ chapter(8, "운영", "정기 작업을 지켜보고, 수동으로 돌리고, 배
 }
 {
   const s = new Slide();
-  const y = head(s, "작업 원칙(넘겨받는 사람에게)", "지금까지 지켜 온 규칙. 바꿀 때는 context-notes.md에 사유를 남긴다.");
+  const y = head(s, "작업 원칙(넘겨받는 사람에게)", "지금까지 지켜 온 규칙. 바꿀 때는 docs/context-notes.md에 사유를 남긴다.");
   cards(s, y, [
     { h: "운영 DB를 아낀다", color: C.red, d: "쓰기 전에 dry-run·비교·되돌림 시험. 구조 변경과 대량 적용은 승인. 지울 때는 대상과 건수를 먼저 확인." },
     { h: "비밀값은 두 곳에만", color: C.navy, d: ".env와 GitHub Secrets(웹은 Vercel 환경변수). 출력·로그·문서에 값이 나오지 않게(OC=*** 가림, 연결 주소 가림)." },
     { h: "법제처를 아낀다", color: C.deleg, d: "동시 요청 2개 이하, 재시도는 기다렸다가. 같은 날 목록은 스냅숏을 다시 쓴다." },
     { h: "용어를 섞지 않는다", color: C.ordin, d: "행정규칙(훈령·예규·고시)과 자치법규(조례·규칙)는 별개. 화면·문서·코드 모두." },
-    { h: "기록한다", color: C.gold, d: "결정과 수치는 context-notes.md, 할 일은 checklist.md. 설계는 docs/. 실행 기록은 run_log." },
+    { h: "기록한다", color: C.gold, d: "결정과 수치는 docs/context-notes.md, 할 일은 docs/checklist.md. 설계는 docs/. 실행 기록은 run_log." },
     { h: "개인정보는 넣지 않는다", color: C.sub, d: "법령 원문 외 개인정보 수집·저장 없음. 관리자 화면은 인증 뒤, 검색엔진 색인 막음." },
   ], { cols: 3 });
   add(s);
@@ -869,7 +869,7 @@ chapter("부록", "용어 사전·결정 이력", "자주 나오는 용어를 �
 }
 {
   const s = new Slide();
-  let y = head(s, "주요 결정 이력", "자세한 사유와 수치는 context-notes.md에 있다.");
+  let y = head(s, "주요 결정 이력", "자세한 사유와 수치는 docs/context-notes.md에 있다.");
   table(s, y, ["날짜", "결정"], [
     ["11-14~16", "전체 범위(축소 취소), 시각화 웹이 주·엑셀은 부가. 관계 유형 정의(relation-types.md). 법령 단위 미수록은 저장하지 않음(이후 별칭으로 일부 회복)"],
     ["11-17", "개념차용 유형 추가, 웹 읽기 전용 계정 web_reader, 관계도 캐시(2,000개 이상)"],
