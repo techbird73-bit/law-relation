@@ -99,6 +99,9 @@ button.btn, a.btn, summary.btn { font: inherit; font-size: .82rem; border: 1px s
 .hero-examples a { color: #eef3fb; text-decoration: none; padding: 4px 12px; border-radius: 999px; border: 1px solid rgb(255 255 255 / .25);
   background: rgb(255 255 255 / .06); }
 .hero-examples a:hover, .hero-examples a:focus-visible { background: rgb(255 255 255 / .16); }
+/* 대표 사례: 관계 종류를 작은 꼬리표로 앞에 붙인다 */
+.hero-cases { margin-top: 10px; }
+.hero-cases em { font-style: normal; font-weight: 700; font-size: .78em; color: #0b1830; background: #8ab8ff; border-radius: 999px; padding: 1px 7px; margin-right: 6px; }
 /* 첫 화면 아래쪽: 검색 결과 · 관계 종류 카드 · 사용법 */
 .home-body { max-width: 1120px; margin: 0 auto; padding: 8px 24px 56px; }
 .sec-title { font-family: var(--font-head); font-size: 1.15rem; margin: 36px 0 14px; }

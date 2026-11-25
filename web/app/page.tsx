@@ -103,6 +103,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
             <Link href="/law/개인정보 보호법">개인정보 보호법</Link>
           </p>
         )}
+        {/* 검색으로는 못 찾는 관계를 바로 보여 주는 대표 사례(11-25 사용자 요청). 링크는 조문 번호 해시로 그 조문 중심 화면을 연다 */}
+        {!active && (
+          <p className="hero-examples hero-cases">
+            <span>대표 사례</span>
+            <Link href="/law/전자정부법#제42조" title="법령 이름 없이 형사소송법의 '공소제기'·'불기소처분' 개념을 그대로 쓰는 조문">
+              <em>개념차용</em>전자정부법 제42조 → 형사소송법</Link>
+            <Link href="/law/국가공무원법#제9조" title="서로 가리키지 않지만 같은 소청심사위원회 제도를 각자 둔 조문">
+              <em>유사제도</em>국가공무원법 제9조 ↔ 지방공무원법 제13조</Link>
+            <Link href="/law/도로교통법#제6조" title="규제자유특구법이 도로교통법의 통행 금지·제한에 예외를 둔 관계">
+              <em>특례</em>도로교통법 제6조 → 규제자유특구법</Link>
+          </p>
+        )}
         </div>
       </section>
       <div className="home-body">
