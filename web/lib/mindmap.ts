@@ -216,6 +216,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   // 각 쪽은 소관기관 → 법령 → 조문 순으로 가지를 뻗고, 단계마다 이름(가나다)·조문번호 순으로 정렬한다
   let cy: any = null, current: string | null = null, viewKey: string | null = null;
   let collapsed = new Set<string>(), authIds: string[] = [];
+  let expandFirst = new URLSearchParams(location.search).get("expand") === "1";
   KIND_COLOR["자치법규"] = "ordin";
   const ko = (a: string, b: string) => a.localeCompare(b, "ko");
   const ROW = 28, GAP = 48, CENTER_GAP = 56;
@@ -471,7 +472,9 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     });
     filterOrgs(branches);
     const r = makeRoot(`${lawName(a.law)} ${artName(id)}`, branches);
-    prepareFold(id, r, leaves.size > 80);
+    // 첫 화면 대표 사례 링크(?expand=1)로 들어온 첫 조문은 잎이 많아도 모두 펼쳐 둔다(11-25 사용자 요청)
+    prepareFold(id, r, leaves.size > 80 && !expandFirst);
+    expandFirst = false;
     draw(layoutTree(r), keep);
     $("crumb").textContent = `${lawName(a.law)} ${a.label} 중심 · 관계 ${rels.length + bundles.length}개` +
       (unknown ? ` · 대상 미상 ${unknown}개는 상세에만` : "") + " · 왼쪽 기대는 조문, 오른쪽 영향받는 조문 · 소관기관을 누르면 접고 펼쳐요";

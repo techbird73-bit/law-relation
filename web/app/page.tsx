@@ -107,11 +107,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
         {!active && (
           <p className="hero-examples hero-cases">
             <span>대표 사례</span>
-            <Link href="/law/전자정부법#제42조" title="법령 이름 없이 형사소송법의 '공소제기'·'불기소처분' 개념을 그대로 쓰는 조문">
+            <Link href="/law/전자정부법?expand=1#제42조" title="법령 이름 없이 형사소송법의 '공소제기'·'불기소처분' 개념을 그대로 쓰는 조문">
               <em>개념차용</em>전자정부법 제42조 → 형사소송법</Link>
-            <Link href="/law/국가공무원법#제9조" title="서로 가리키지 않지만 같은 소청심사위원회 제도를 각자 둔 조문">
+            <Link href="/law/국가공무원법?expand=1#제9조" title="서로 가리키지 않지만 같은 소청심사위원회 제도를 각자 둔 조문">
               <em>유사제도</em>국가공무원법 제9조 ↔ 지방공무원법 제13조</Link>
-            <Link href="/law/도로교통법#제6조" title="규제자유특구법이 도로교통법의 통행 금지·제한에 예외를 둔 관계">
+            <Link href="/law/도로교통법?expand=1#제6조" title="규제자유특구법이 도로교통법의 통행 금지·제한에 예외를 둔 관계">
               <em>특례</em>도로교통법 제6조 → 규제자유특구법</Link>
           </p>
         )}
