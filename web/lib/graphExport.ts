@@ -1,4 +1,4 @@
-// 관계도 PNG·PDF 내려받기: cytoscape 그림 위에 제목 줄을 얹어 한 장으로 만든다(jsPDF 기본 글꼴에 한글이 없어 제목도 그림으로 넣는다)
+// 관계도 PNG·PDF 내려받기: cytoscape가 그린 관계도 그림만 파일로 만든다(PDF는 그 그림 한 장을 종이에 넣는다)
 
 // 파일 이름에 쓸 수 없는 글자를 바꾸고 너무 길면 자른다
 export function exportFileName(parts: string[], ext: "png" | "pdf"): string {
@@ -13,30 +13,17 @@ export function fitPage(w: number, h: number, pageW: number, pageH: number, marg
   return { x: (pageW - iw) / 2, y: (pageH - ih) / 2, w: iw, h: ih };
 }
 
-type Colors = { bg: string; ink: string; muted: string; font: string };
-
-// 관계도 전체(화면 밖 부분 포함)를 2배 해상도로 그리고 위에 제목·설명 줄을 붙인 캔버스
+// 관계도 전체(화면 밖 부분 포함)를 2배 해상도로 그린 캔버스. 제목·설명 없이 관계도만 담는다(11-25 사용자 요청)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function composeCanvas(cy: any, title: string, sub: string, c: Colors): Promise<HTMLCanvasElement> {
+export async function composeCanvas(cy: any, bg: string): Promise<HTMLCanvasElement> {
   // 관계가 아주 많은 법령은 그림이 너무 커지지 않게 긴 변을 6,000px로 줄인다(브라우저 캔버스 한도 안)
-  const uri: string = cy.png({ output: "base64uri", full: true, scale: 2, bg: c.bg, maxWidth: 6000, maxHeight: 6000 });
+  const uri: string = cy.png({ output: "base64uri", full: true, scale: 2, bg, maxWidth: 6000, maxHeight: 6000 });
   const img = new Image();
   await new Promise<void>((ok, fail) => { img.onload = () => ok(); img.onerror = () => fail(new Error("관계도 그림을 만들지 못했습니다")); img.src = uri; });
-  const pad = 40, head = 120;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(img.width + 2 * pad, 1400);
-  canvas.height = img.height + head + pad;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = c.bg;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.textBaseline = "top";
-  ctx.fillStyle = c.ink;
-  ctx.font = `700 40px ${c.font}`;
-  ctx.fillText(title, pad, 30);
-  ctx.fillStyle = c.muted;
-  ctx.font = `400 24px ${c.font}`;
-  ctx.fillText(sub, pad, 82);
-  ctx.drawImage(img, (canvas.width - img.width) / 2, head);
+  canvas.width = img.width;
+  canvas.height = img.height;
+  canvas.getContext("2d")!.drawImage(img, 0, 0);
   return canvas;
 }
 

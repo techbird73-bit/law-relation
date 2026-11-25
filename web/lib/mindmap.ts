@@ -964,8 +964,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       const view = a ? `${lawName(a.law)} ${a.label} 중심` : "법령 전체";
       const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
       const title = $("title").textContent ?? "";
-      const canvas = await composeCanvas(cy, `${title} · ${view}`, `${day} 기준 · 화살표와 색은 관계 종류(인용·위임·특례 등) · KorLawWeave kor-lawweave.app`,
-        { bg: css("panel") || "#fff", ink: css("ink") || "#000", muted: css("muted") || "#555", font: css("font-text") || "sans-serif" });
+      const canvas = await composeCanvas(cy, css("panel") || "#fff");
       await (ext === "png" ? savePng : savePdf)(canvas, exportFileName([title, view, day.replaceAll("-", "")], ext));
       btn.textContent = label;
     } catch (e) {
