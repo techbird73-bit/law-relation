@@ -949,12 +949,16 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   const onOverview = () => overview();
   $("overview").addEventListener("click", onOverview);
   // PNG·PDF 저장: 지금 보이는 관계도(고른 조문 중심 또는 법령 전체)를 화면 밖 부분까지 통째로 내려받는다
+  // 형식 메뉴에서 고르면 메뉴를 닫고, 진행 상태는 다운로드 버튼 글자로 보여 준다
+  const saveMenu = root.querySelector<HTMLDetailsElement>(".save-menu");
+  const saveLabel = saveMenu?.querySelector<HTMLElement>(".save-label");
   const onSave = async (ev: Event) => {
-    const btn = ev.currentTarget as HTMLButtonElement, ext = btn.dataset.save as "png" | "pdf";
-    if (!cy || btn.disabled) return;
-    const label = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "만드는 중…";
+    const ext = (ev.currentTarget as HTMLButtonElement).dataset.save as "png" | "pdf";
+    if (!cy || !saveMenu || !saveLabel || saveMenu.getAttribute("aria-busy") === "true") return;
+    saveMenu.open = false;
+    const btn = saveLabel, label = btn.textContent;
+    saveMenu.setAttribute("aria-busy", "true");
+    btn.textContent = `${ext.toUpperCase()} 만드는 중…`;
     try {
       const a = current ? D.articles[current] : null;
       const view = a ? `${lawName(a.law)} ${a.label} 중심` : "법령 전체";
@@ -969,11 +973,16 @@ export function mount(root: HTMLElement, D: Graph): () => void {
       btn.textContent = "저장 실패";
       setTimeout(() => { btn.textContent = label; }, 2500);
     } finally {
-      btn.disabled = false;
+      saveMenu.removeAttribute("aria-busy");
     }
   };
   const saveBtns = [...root.querySelectorAll<HTMLButtonElement>("[data-save]")];
   saveBtns.forEach((b) => b.addEventListener("click", onSave));
+  // 메뉴 바깥을 누르거나 Esc를 누르면 형식 메뉴를 닫는다
+  const onSaveOutside = (ev: MouseEvent) => { if (saveMenu?.open && !saveMenu.contains(ev.target as Node)) saveMenu.open = false; };
+  const onSaveKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && saveMenu?.open) { saveMenu.open = false; saveMenu.querySelector("summary")?.focus(); } };
+  document.addEventListener("click", onSaveOutside);
+  document.addEventListener("keydown", onSaveKey);
   window.addEventListener("hashchange", render);
   const mq = matchMedia("(prefers-color-scheme: dark)");
   const restyle = () => cy && cy.style(style());
@@ -992,6 +1001,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     $("foldall").removeEventListener("click", onFoldAll);
     $("overview").removeEventListener("click", onOverview);
     saveBtns.forEach((b) => b.removeEventListener("click", onSave));
+    document.removeEventListener("click", onSaveOutside);
+    document.removeEventListener("keydown", onSaveKey);
     orgBtn.removeEventListener("click", onOrgBtn);
     orgPanel.removeEventListener("change", onOrgChange);
     orgPanel.removeEventListener("click", onOrgClick);

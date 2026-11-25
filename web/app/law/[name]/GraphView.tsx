@@ -120,11 +120,14 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
               <button className="btn" id="orgbtn" type="button" aria-expanded="false" aria-controls="orgpanel">기관</button>{" "}
               <button className="btn" id="foldall" type="button">모두 펼치기</button>{" "}
               <button className="btn" id="overview" type="button">법령 전체 보기</button>
-              {/* 지금 보이는 관계도를 파일로 내려받는다. 보기 버튼과 구분되게 채운 색으로 두고, 자리가 모자라면 둘이 함께 다음 줄로 간다 */}
-              <span className="save-group">
-                <button className="btn save" type="button" data-save="png" title="지금 보이는 관계도를 PNG 그림으로 내려받습니다">PNG 저장</button>
-                <button className="btn save" type="button" data-save="pdf" title="지금 보이는 관계도를 PDF로 내려받습니다(A4 한 장, 큰 관계도는 A3)">PDF 저장</button>
-              </span>
+              {/* 지금 보이는 관계도를 파일로 내려받는다. 버튼 하나를 누르면 형식(PNG·PDF)을 고르는 작은 메뉴가 열린다. 보기 버튼과 구분되게 채운 색으로 둔다 */}
+              <details className="save-menu">
+                <summary className="btn save" title="지금 보이는 관계도를 파일로 내려받습니다"><span className="save-label">관계도 다운로드</span> ▾</summary>
+                <div className="save-list" role="menu">
+                  <button type="button" role="menuitem" data-save="png" title="화면 밖 부분까지 담은 그림 파일">PNG 그림</button>
+                  <button type="button" role="menuitem" data-save="pdf" title="A4 한 장(큰 관계도는 A3)에 담은 문서">PDF 문서</button>
+                </div>
+              </details>
             </span>
           </div>
           <div className="orgpanel" id="orgpanel" role="dialog" aria-label="기관 거르기" hidden></div>

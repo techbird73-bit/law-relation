@@ -42,7 +42,7 @@ a { color: var(--accent); }
 @media (max-width: 560px) { .tagline { padding-left: 0; border-left: 0; } }
 .sub { color: var(--muted); font-size: .85rem; }
 .hint { color: var(--muted); font-size: .85rem; padding: 4px 0; }
-button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+button.btn, a.btn, summary.btn { font: inherit; font-size: .82rem; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
   border-radius: 6px; padding: 4px 10px; cursor: pointer; text-decoration: none; display: inline-block; }
 .btn:focus-visible { outline: 2px solid var(--accent); }
 
@@ -174,12 +174,18 @@ button.btn, a.btn { font: inherit; font-size: .82rem; border: 1px solid var(--li
 .card-dl .tag { font-size: .7rem; font-weight: 700; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px;
   background: var(--xl-ink); color: var(--xl); }
 @media (prefers-reduced-motion: reduce) { .graph-page a.btn.card-dl, .graph-page a.btn.card-dl:hover { transition: none; transform: none; } }
-/* 관계도 PNG·PDF 저장 버튼: 보기 버튼(테두리만)과 구분되게 보라색으로 채운다(엑셀 초록과도 다른 색) */
+/* 관계도 다운로드 버튼: 보기 버튼(테두리만)과 구분되게 보라색으로 채운다(엑셀 초록과도 다른 색). 누르면 형식 메뉴가 아래로 열린다 */
 .graph-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: 4px; }
-.graph-btns .save-group { display: inline-flex; gap: 4px; }
+.save-menu { position: relative; }
+.save-menu > summary { list-style: none; user-select: none; }
+.save-menu > summary::-webkit-details-marker { display: none; }
 .graph-bar .btn.save { background: var(--whole); border-color: var(--whole); color: var(--panel); font-weight: 600; }
-.graph-bar .btn.save:hover:not(:disabled) { filter: brightness(1.1); }
-.graph-bar .btn.save:disabled { opacity: .7; cursor: progress; }
+.graph-bar .btn.save:hover { filter: brightness(1.1); }
+.save-menu[aria-busy="true"] > summary { opacity: .7; cursor: progress; pointer-events: none; }
+.save-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; min-width: 100%;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.15); padding: 4px; }
+.save-list button { background: none; border: 0; color: var(--ink); font: inherit; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.save-list button:hover, .save-list button:focus-visible { background: var(--bg); }
 /* 관계도 상단 검색창: 잘 보이게 크게, 테두리는 강조색(2026-11-17 사용자 요청) */
 .searchform.mini { margin: 0 0 0 auto; width: min(100%, 440px); gap: 6px; }
 .searchform.mini input { font-size: 1rem; padding: 9px 14px; border: 2px solid var(--accent); border-radius: 8px; }
