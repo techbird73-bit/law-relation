@@ -55,6 +55,15 @@ join laws ol on ol.id = oa.law_id
 where r.dst_article_id is null and r.dst_law_id = any($1) and not (oa.law_id = any($1))`;
 const WHOLE_KEY = "whole"; // 가상 조문 '문서 전체'의 조문 열쇠
 
+// 다른 문서의 조문이 이 법령을 개칭 전 옛 이름으로 적어 법령 단위로만 걸린 관계(법령 체계 관계도만). 가상 조문 '옛 이름 인용'에 붙인다
+// pipeline/export_graph.py의 OLD_NAME_SQL·OLD_NAME_ART와 같다
+const OLD_NAME_SQL = WHOLE_IN_SQL.replace("where r.dst_article_id is null", "where r.dst_article_id is null and r.dst_note = '개칭 전 이름'");
+const OLD_NAME_KEY = "oldname";
+const OLD_NAME_ART = { label: "옛 이름 인용", title: "정비 확인 대상",
+  text: "다른 법령·행정규칙·자치법규의 조문이 이 법령을 이름이 바뀌기 전의 옛 이름으로 적고 있습니다. " +
+    "대개 '다른 법령과의 관계' 조항에 따라 새 이름으로 읽히지만, 가리키던 제도나 조문 번호가 바뀌었으면 " +
+    "그대로 읽히지 않으니 정비가 필요한지 살펴야 합니다. 조문 번호가 바뀌었을 수 있어 법령 단위로 이었습니다." };
+
 const SNIP_PENDING = 1500;
 // 같은 법령(법령ID)의 시행예정본 조문 중 현행과 내용 지문값이 다른 것(pipeline/export_graph.py의 PENDING_SQL과 같다)
 // 2026-11-20 점검: 법제처 시행예정 목록에는 낡은 판도 남는다. ① 시행일이 지난 판(이미 시행됐거나 새 판에 밀림) ② 같은 시행일에 더 늦게
@@ -124,17 +133,20 @@ async function buildFor(members: Member[], system: string, whole = false): Promi
   }
 
   const [outRows, inRows, wholeRows] = await Promise.all([q<Row>(REL_SQL(false), [lawIds]), q<Row>(REL_SQL(true), [lawIds]),
-    whole ? q<Row>(WHOLE_IN_SQL, [lawIds]) : Promise.resolve([] as Row[])]);
+    q<Row>(whole ? WHOLE_IN_SQL : OLD_NAME_SQL, [lawIds])]);
   const rows = [...outRows.map((r) => ({ ...r, incoming: false })), ...inRows.map((r) => ({ ...r, incoming: true })),
     ...wholeRows.map((r) => ({ ...r, incoming: true }))];
   if (wholeRows.length) {
-    // 관계가 있을 때만 목록 맨 위에 '문서 전체'를 둔다
+    // 관계가 있을 때만 목록 맨 위에 '문서 전체'(문서 관계도) 또는 '옛 이름 인용'(법령 체계 관계도)을 둔다
+    const key = whole ? WHOLE_KEY : OLD_NAME_KEY;
     const fresh = new Map<string, Art>();
     for (const m of members) {
       if (!wholeRows.some((r) => r.mine === -m.id)) continue;
-      idOf.set(-m.id, `${m.id}:${WHOLE_KEY}`);
-      fresh.set(`${m.id}:${WHOLE_KEY}`, { law: m.id, key: WHOLE_KEY, label: "문서 전체", title: "조문 없이 이 문서를 가리키는 관계",
-        text: "다른 법령·행정규칙·자치법규의 조문이 이 문서의 특정 조문이 아니라 문서 전체를 가리키는 관계입니다. 법률이 \"조례로 정한다\"처럼 이 문서에 맡긴 상위 위임이 대표적입니다." });
+      idOf.set(-m.id, `${m.id}:${key}`);
+      fresh.set(`${m.id}:${key}`, whole
+        ? { law: m.id, key, label: "문서 전체", title: "조문 없이 이 문서를 가리키는 관계",
+          text: "다른 법령·행정규칙·자치법규의 조문이 이 문서의 특정 조문이 아니라 문서 전체를 가리키는 관계입니다. 법률이 \"조례로 정한다\"처럼 이 문서에 맡긴 상위 위임이 대표적입니다." }
+        : { law: m.id, key, ...OLD_NAME_ART });
     }
     arts.forEach((v, k) => fresh.set(k, v));
     arts.clear(); fresh.forEach((v, k) => arts.set(k, v));

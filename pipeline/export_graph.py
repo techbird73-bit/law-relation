@@ -21,6 +21,22 @@ left join articles oa on oa.id = r.{other}
 left join laws ol on ol.id = {other_law}
 where a.law_id = any(%s)
 """
+# 다른 문서의 조문이 이 법령을 개칭 전 옛 이름으로 적어 법령 단위로만 걸린 관계. 가상 조문 '옛 이름 인용'에 붙인다(web/lib/graph.ts의 OLD_NAME_SQL과 같다)
+OLD_NAME_SQL = """
+select -r.dst_law_id, r.type, r.scope, r.granularity, r.necessity, r.method, r.dst_note, r.dst_text,
+       coalesce(r.rationale, r.evidence), true,
+       oa.id, oa.article_key, oa.jo_no, oa.jo_branch, oa.title, left(oa.content, {snip}), length(oa.content) > {snip},
+       ol.id, ol.name, ol.source, ol.authority, ol.kind, ol.source_id
+from relations r
+join articles oa on oa.id = r.src_article_id
+join laws ol on ol.id = oa.law_id
+where r.dst_article_id is null and r.dst_note = '개칭 전 이름' and r.dst_law_id = any(%s) and not (oa.law_id = any(%s))
+"""
+OLD_NAME_KEY = "oldname"
+OLD_NAME_ART = {"label": "옛 이름 인용", "title": "정비 확인 대상",
+                "text": "다른 법령·행정규칙·자치법규의 조문이 이 법령을 이름이 바뀌기 전의 옛 이름으로 적고 있습니다. "
+                        "대개 '다른 법령과의 관계' 조항에 따라 새 이름으로 읽히지만, 가리키던 제도나 조문 번호가 바뀌었으면 "
+                        "그대로 읽히지 않으니 정비가 필요한지 살펴야 합니다. 조문 번호가 바뀌었을 수 있어 법령 단위로 이었습니다."}
 COLS = ("mine", "type", "scope", "granularity", "necessity", "method", "note", "dst_text", "evidence", "incoming",
         "o_id", "o_key", "o_jo", "o_branch", "o_title", "o_text", "o_cut", "o_law", "o_name", "o_source", "o_authority", "o_kind", "o_sid")
 
@@ -98,6 +114,15 @@ def build(conn, name: str) -> dict:
                                              ("true", "dst_article_id", "src_article_id", "oa.law_id")):
         sql = REL_SQL.format(incoming=incoming, mine=mine, other=other, other_law=other_law, snip=SNIP_OTHER)
         rows += [dict(zip(COLS, t)) for t in conn.execute(sql, (law_ids,)).fetchall()]
+    old_rows = [dict(zip(COLS, t)) for t in conn.execute(OLD_NAME_SQL.format(snip=SNIP_OTHER), (law_ids, law_ids)).fetchall()]
+    if old_rows:  # 관계가 있을 때만 목록 맨 위에 '옛 이름 인용'을 둔다
+        top = {}
+        for law_id in law_ids:
+            if any(r["mine"] == -law_id for r in old_rows):
+                id_of[-law_id] = (law_id, OLD_NAME_KEY)
+                top[(law_id, OLD_NAME_KEY)] = {"law": law_id, "key": OLD_NAME_KEY, **OLD_NAME_ART}
+        arts = {**top, **arts}
+        rows += old_rows
     others, edges = {}, []
     ordin = defaultdict(lambda: {"count": 0, "docs": set(), "orgs": {}, "examples": []})
     ordin_docs = set()  # 서로 다른 자치법규 문서(웹 graph.ts와 같다)
