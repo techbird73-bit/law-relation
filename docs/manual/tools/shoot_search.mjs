@@ -20,17 +20,29 @@ const resultBand = async (rows = 6) => {
 };
 try {
   await p.goto(B + "/");
-  const hero = await p.eval("(() => { const e = document.querySelector('.hero-examples').getBoundingClientRect(); return e.bottom; })()");
-  const ex = await p.eval(`(() => { const a = [...document.querySelectorAll(".hero-examples > *")]; const f = a[0].getBoundingClientRect(), l = a.at(-1).getBoundingClientRect(); return { x: f.left, y: Math.min(f.top, l.top), w: l.right - f.left, h: Math.max(f.height, l.height) }; })()`);
-  await p.mark([box(await R(".org-pick"), 1), box(await R(".hero-search input"), 2), box(await R(".hero-search button"), 3, 0, "r"), box(ex, 4)]);
-  await p.shot("shots/01_home.png", band(0, hero + 40));
+  // 첫 화면: 4 바로 보기 줄, 5 대표 사례 줄(11-25 추가)
+  const rowOf = (sel) => p.eval(`(() => { const a = [...document.querySelectorAll("${sel} > *")]; const f = a[0].getBoundingClientRect(), l = a.at(-1).getBoundingClientRect(); return { x: f.left, y: Math.min(f.top, l.top), w: l.right - f.left, h: Math.max(f.bottom, l.bottom) - Math.min(f.top, l.top) }; })()`);
+  const ex = await rowOf(".hero-examples:not(.hero-cases)"), cs = await rowOf(".hero-cases");
+  await p.mark([box(await R(".org-pick"), 1), box(await R(".hero-search input"), 2), box(await R(".hero-search button"), 3, 0, "r"), box(ex, 4, 2), box(cs, 5, 2)]);
+  await p.shot("shots/01_home.png", band(0, cs.y + cs.h + 40));
   await p.unmark();
 
-  // 첫 화면 아래 안내(관계 종류 카드와 쓰는 법)
-  await p.eval("document.querySelector('.home-body').scrollIntoView({ block: 'start' })");
+  // 첫 화면 아래 최근 공포된 법령(11-24 추가). 위쪽 하루치 정도만 자른다
+  await p.eval("window.scrollTo(0, document.querySelector('.recent').getBoundingClientRect().top + scrollY - 60)");
   await p.sleep(500);
-  const hb = await R(".home-body");
-  await p.shot("shots/02_home_intro.png", { x: hb.x, y: hb.y, width: hb.w, height: Math.min(hb.h, 900 - hb.y) });
+  const rc = await R(".recent"), day = await p.eval("(() => { const d = document.querySelector('.recent-day'); const r = d.getBoundingClientRect(); return r.bottom; })()");
+  // 타법개정 접힘 줄은 화면 안에 있을 때만 표시한다(rect는 화면을 옮기므로 직접 잰다)
+  const sum = await p.eval("(() => { const e = document.querySelector('.recent-day details summary'); if (!e) return null; const r = e.getBoundingClientRect(); return r.bottom < 880 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; })()");
+  await p.mark([box(await R(".recent h2"), 1), box(await R(".recent-day li:has(a)"), 2), ...(sum ? [box(sum, 3)] : [])]);
+  await p.shot("shots/02a_recent.png", { x: rc.x - 28, y: Math.max(0, rc.y - 44), width: rc.w + 56, height: Math.min(day, 900) - Math.max(0, rc.y - 44) + 16 });
+  await p.unmark();
+
+  // 관계 종류 카드와 쓰는 법
+  await p.eval("(() => { const h = [...document.querySelectorAll('.home-body h2.sec-title')].find(h => h.textContent.includes('무엇을 이어')); window.scrollTo(0, h.getBoundingClientRect().top + scrollY - 20); })()");
+  await p.sleep(500);
+  const hb = await R(".home-body"), kt = await p.eval("(() => { const h = [...document.querySelectorAll('.home-body h2.sec-title')].find(h => h.textContent.includes('무엇을 이어')); return h.getBoundingClientRect().top; })()");
+  const st = await p.eval("document.querySelector('.steps').getBoundingClientRect().bottom");
+  await p.shot("shots/02_home_intro.png", { x: hb.x, y: kt - 12, width: hb.w, height: Math.min(st + 16, 900) - (kt - 12) });
   await p.eval("window.scrollTo(0, 0)");
   await p.sleep(300);
 
