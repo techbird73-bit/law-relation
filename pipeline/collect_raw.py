@@ -123,7 +123,8 @@ def fetch_one(source, item, storage, fetch_body) -> str:
     """본문 하나를 받아 저장하고 저장 경로를 돌려준다."""
     key = body_key(source, item)
     text = fetch_body(lawapi.body_params(source, item))
-    lawapi.parse_checked(text)  # 깨진 XML이나 오류 응답은 저장하지 않는다
+    # 깨진 XML이나 오류 응답, 기본정보가 없는 본문(없는 판 안내 등)은 저장하지 않는다. 목록 파일에 안 들어가니 다음 실행에서 다시 받는다
+    lawapi.check_body(source, lawapi.parse_checked(text))
     storage.put(key, gzip.compress(redact(text).encode("utf-8")))
     return key
 

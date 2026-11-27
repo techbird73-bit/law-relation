@@ -60,5 +60,44 @@ class PlanTest(unittest.TestCase):
         du.check_sane("law", du.plan("law", items, db), 1000)
 
 
+
+class BadBodyTest(unittest.TestCase):
+    """2026-11-27: 기본정보 없는 행정규칙 본문 하나 때문에 갱신 전체가 멈췄다. 그 판만 미루고 다시 받게 한다."""
+
+    def setUp(self):
+        import tempfile
+        from storage import LocalStorage
+        self.tmp = tempfile.TemporaryDirectory()
+        self.storage = LocalStorage(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, item, xml):
+        import gzip
+        self.storage.put(du.body_key("admrul", item), gzip.compress(xml.encode("utf-8")))
+
+    def test_body_without_info_is_deferred_and_forgotten(self):
+        from collections import Counter
+        item = adm("A1", "2100000000001")
+        key = du.body_key("admrul", item)
+        self.put(item, "<AdmRulService><Law>일치하는 행정규칙이 없습니다.</Law></AdmRulService>")
+        du.save_manifest(self.storage, "admrul", {key, "admrul/B/2.xml.gz"})
+        bad = []
+        self.assertIsNone(du.parse_item("admrul", item, self.storage, bad))
+        self.assertEqual(bad, [key])
+        stats = Counter()
+        du.forget_bodies(self.storage, "admrul", bad, True, stats)   # 시험 실행은 목록 파일을 건드리지 않는다
+        self.assertIn(key, du.load_manifest(self.storage, "admrul"))
+        du.forget_bodies(self.storage, "admrul", bad, False, stats)
+        self.assertEqual(du.load_manifest(self.storage, "admrul"), {"admrul/B/2.xml.gz"})
+        self.assertEqual(stats["admrul 본문 이상(다시 받음)"], 2)
+
+    def test_missing_body_is_none_without_bad(self):
+        bad = []
+        self.assertIsNone(du.parse_item("admrul", adm("A2", "2100000000002"), self.storage, bad))
+        self.assertEqual(bad, [])
+
+
 if __name__ == "__main__":
     unittest.main()

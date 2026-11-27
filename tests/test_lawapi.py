@@ -72,6 +72,20 @@ class CountArticlesTest(unittest.TestCase):
         self.assertEqual(lawapi.article_form_flag(xml), "N")
         self.assertEqual(lawapi.article_form_flag("<AdmRulService/>"), "")
 
+    def test_body_without_info_rejected(self):
+        # 없는 판을 물으면 Response 형식이 아닌 안내 XML이 온다(2026-11-27 행정규칙)
+        root = lawapi.parse_checked("<AdmRulService><Law>일치하는 행정규칙이 없습니다.</Law></AdmRulService>")
+        with self.assertRaises(lawapi.BodyWithoutInfo) as cm:
+            lawapi.check_body("admrul", root)
+        self.assertIn("일치하는 행정규칙이 없습니다", str(cm.exception))
+        ok = lawapi.parse_checked("<AdmRulService><행정규칙기본정보/></AdmRulService>")
+        lawapi.check_body("admrul", ok)
+        lawapi.check_body("law", lawapi.parse_checked("<법령><기본정보/></법령>"))
+        lawapi.check_body("ordin", lawapi.parse_checked("<LawService><자치법규기본정보/></LawService>"))
+        with self.assertRaises(lawapi.BodyWithoutInfo):
+            lawapi.check_body("law", lawapi.parse_checked("<Law>일치하는 법령이 없습니다.</Law>"))
+        lawapi.check_body("delegated", lawapi.parse_checked("<LawService/>"))  # 위임법령은 검사하지 않는다
+
     def test_text_articles_fallback_to_full_text(self):
         xml = "<OrdinService><조><본문>제1조(목적) 가.\n제2조(정의) 나.</본문></조></OrdinService>"
         count, _, method = lawapi.count_text_articles(xml)

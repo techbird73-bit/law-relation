@@ -69,6 +69,23 @@ def parse_checked(xml_text: str) -> ET.Element:
     return root
 
 
+# 본문 응답에 꼭 있어야 하는 기본정보 요소. 파서가 이것을 전제로 한다.
+# 없는 판을 물으면 법제처는 HTTP 200에 Response 형식도 아닌 안내 XML을 준다. 2026-11-27 갱신이
+# 이런 행정규칙 본문 하나(기본정보 없음)를 저장했다가 parse_admrul에서 멈췄다.
+BODY_INFO = {"law": "기본정보", "eflaw": "기본정보", "admrul": "행정규칙기본정보", "ordin": "자치법규기본정보"}
+
+
+class BodyWithoutInfo(LawApiUnavailable):
+    """본문 응답에 기본정보가 없다(없는 판 안내 등). 저장하지 않고 다음에 다시 받는다."""
+
+
+def check_body(source: str, root: ET.Element) -> None:
+    path = BODY_INFO.get(source)
+    if path and root.find(path) is None:
+        text = " ".join("".join(root.itertext()).split())[:120]
+        raise BodyWithoutInfo(f"본문에 <{path}>가 없다: <{root.tag}> {text}")
+
+
 def parse_search(xml_text: str, target: str) -> tuple[int, list[dict]]:
     """목록 응답에서 전체 건수와 항목(자식 태그 이름→값 딕셔너리) 목록을 꺼낸다."""
     root = parse_checked(xml_text)

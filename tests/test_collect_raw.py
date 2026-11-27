@@ -20,9 +20,10 @@ def law_item(n):
 class FakeApi:
     """250건짜리 법령 목록과 본문을 흉내 낸다. fail_msts에 든 본문은 오류 응답을 준다."""
 
-    def __init__(self, total=250, fail_msts=()):
+    def __init__(self, total=250, fail_msts=(), empty_msts=()):
         self.items = [law_item(n) for n in range(total)]
         self.fail_msts = set(fail_msts)
+        self.empty_msts = set(empty_msts)
         self.page_calls, self.body_calls = [], []
 
     def fetch_page(self, source, page):
@@ -33,6 +34,8 @@ class FakeApi:
         self.body_calls.append(params["MST"])
         if params["MST"] in self.fail_msts:
             return "<Response><result>사용자 정보 검증에 실패하였습니다.</result></Response>"
+        if params["MST"] in self.empty_msts:
+            return "<Law>일치하는 법령이 없습니다. 법령명을 확인하여 주십시오.</Law>"
         return f'<법령><기본정보><링크>/DRF/x.do?OC=secretkey&amp;MST={params["MST"]}</링크></기본정보></법령>'
 
 
@@ -124,6 +127,18 @@ class CollectRawTest(unittest.TestCase):
         self.assertEqual((stats["저장"], stats["실패"]), (2, 1))
         self.assertFalse(self.storage.exists("law/000001/1001.xml.gz"))
         self.assertIn("검증에 실패", log.read_text(encoding="utf-8"))
+
+    def test_body_without_info_not_saved_and_retried(self):
+        api = FakeApi(total=3, empty_msts={"1002"})
+        items = [collect_raw.strip_item(i) for i in api.items]
+        stats = collect_raw.collect_bodies("law", items, self.storage, api.fetch_body)
+        self.assertEqual((stats["저장"], stats["실패"]), (2, 1))
+        self.assertFalse(self.storage.exists("law/000002/1002.xml.gz"))
+        api.empty_msts.clear()
+        api.body_calls.clear()
+        stats = collect_raw.collect_bodies("law", items, self.storage, api.fetch_body)
+        self.assertEqual(api.body_calls, ["1002"])
+        self.assertEqual(stats["저장"], 1)
 
     def test_manifest_saved_periodically_and_used_for_skip(self):
         api = FakeApi(total=5)

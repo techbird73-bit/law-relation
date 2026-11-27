@@ -12,7 +12,7 @@ import lawapi
 import parse_admrul
 import parse_law
 import parse_ordin
-from collect_raw import body_key
+from collect_raw import body_key, load_manifest, save_manifest
 from load_db import ARTICLE_COLS, article_rows, law_row
 from parse_tables import extract_tables
 
@@ -72,12 +72,21 @@ def check_sane(source: str, p: dict, n_current: int) -> None:
         raise SystemExit(f"[{source}] 현행본이 하루에 {loss:,}건 줄어든다(현행 {n_current:,}). 목록이 덜 받아진 것으로 보고 멈춘다")
 
 
-def parse_item(source: str, item: dict, storage):
-    """(파싱 결과, 별표 목록). 본문이 없으면 None."""
+def parse_item(source: str, item: dict, storage, bad: list | None = None):
+    """(파싱 결과, 별표 목록). 본문이 없거나 기본정보가 없는 본문이면 None.
+    기본정보가 없는 본문은 그 저장 경로를 bad에 담는다(목록 파일에서 빼서 다음 수집 때 다시 받게)."""
     key = body_key(source, item)
     if not storage.exists(key):
         return None
     xml = gzip.decompress(storage.get(key)).decode("utf-8")
+    try:
+        lawapi.check_body(source, lawapi.parse_checked(xml))
+    except lawapi.LawApiUnavailable as e:
+        # 수집 단계 검사가 생기기 전에 저장된 본문(2026-11-27 행정규칙). 하루치 갱신 전체를 멈추지 않고 이 판만 미룬다
+        log(f"[{source}] 본문 이상, 다음에 다시 받음: {key} ({e})")
+        if bad is not None:
+            bad.append(key)
+        return None
     parsed = PARSERS[source](xml)
     parsed["law"]["MST"] = lawapi.version_keys(source, item)[1]
     # 제개정구분은 목록 값을 쓴다(자치법규 본문은 다른 항목에 다르게 적혀 있다)
@@ -86,6 +95,17 @@ def parse_item(source: str, item: dict, storage):
         parsed["law"]["법종구분"] = item.get("자치법규종류", "")
     tables = extract_tables(xml) if source in ("law", "admrul") else []
     return parsed, tables
+
+
+def forget_bodies(storage, source: str, keys: list[str], dry_run: bool, stats: Counter) -> None:
+    """이상한 본문을 목록 파일(manifest)에서 빼서 다음 수집 때 다시 받게 한다."""
+    if not keys:
+        return
+    stats[f"{source} 본문 이상(다시 받음)"] += len(keys)
+    if dry_run:
+        return
+    done = load_manifest(storage, source)
+    save_manifest(storage, source, done - set(keys))
 
 
 def insert_doc(cur, source: str, parsed: dict, tables: list[dict], status: str) -> int:
@@ -402,9 +422,10 @@ def main(stats: Counter):
         for s in SOURCES:
             db_rows = cur.execute("select id, source_id, mst, status from laws where source = %s and status <> '시행예정'", (s,)).fetchall()
             p = plan(s, lists[s], db_rows)
-            missing = []
+            missing, bad = [], []
             with ThreadPoolExecutor(8) as ex:  # 저장소에서 하나씩 받으면 자치법규 600건에 6분 걸렸다
-                parsed_all = list(ex.map(lambda it: parse_item(s, it, storage), p["insert"]))
+                parsed_all = list(ex.map(lambda it: parse_item(s, it, storage, bad), p["insert"]))
+            forget_bodies(storage, s, bad, args.dry_run, stats)
             for item, got in zip(p["insert"], parsed_all):
                 if got is None:
                     missing.append(item)
@@ -447,7 +468,9 @@ def main(stats: Counter):
         eitems = {lawapi.version_keys("eflaw", i)[1]: i for i in lists["eflaw"]}
         for mst, item in eitems.items():
             if mst not in pend:
-                got = parse_item("eflaw", item, storage)
+                bad = []
+                got = parse_item("eflaw", item, storage, bad)
+                forget_bodies(storage, "eflaw", bad, args.dry_run, stats)
                 if got:
                     insert_doc(cur, "eflaw", got[0], [], "시행예정")
                     stats["시행예정 넣음"] += 1
