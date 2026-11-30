@@ -40,6 +40,12 @@ a { color: var(--accent); }
 .wordmark small { margin-left: 8px; font-size: .72rem; font-weight: 500; letter-spacing: .08em; opacity: .7; vertical-align: middle; }
 .tagline { font-size: .86rem; letter-spacing: .02em; color: #b9c8de; padding-left: 18px; border-left: 1px solid rgb(255 255 255 / .2); white-space: nowrap; }
 @media (max-width: 560px) { .tagline { padding-left: 0; border-left: 0; } }
+/* 머리글 오른쪽 끝 사용자 매뉴얼(PDF) 받기 단추 */
+.manual-link { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid rgb(255 255 255 / .35); background: rgb(255 255 255 / .08); color: #fff; font-size: .88rem; font-weight: 600; text-decoration: none; }
+.manual-link:hover { background: rgb(255 255 255 / .18); }
+.manual-link:focus-visible { outline: 2px solid #7fb0f0; outline-offset: 3px; }
+.manual-link small { font-weight: 500; opacity: .7; }
 .sub { color: var(--muted); font-size: .85rem; }
 .hint { color: var(--muted); font-size: .85rem; padding: 4px 0; }
 button.btn, a.btn, summary.btn { font: inherit; font-size: .82rem; border: 1px solid var(--line); background: var(--panel); color: var(--ink);

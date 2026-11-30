@@ -1,4 +1,4 @@
-// 모든 화면의 공통 틀: 글꼴, 상단 머리글(LawWeave 로고·표어)
+// 모든 화면의 공통 틀: 글꼴, 상단 머리글(LawWeave 로고·표어·사용자 매뉴얼 받기)
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
@@ -8,6 +8,9 @@ export const metadata: Metadata = {
   title: "KorLawWeave 로위브",
   description: "법조문을 고칠 때 함께 살펴볼 연관 조문을 관계도로 보여 줍니다.",
 };
+
+// 사용자 매뉴얼 PDF(web/public/manual.pdf). 매뉴얼을 다시 만들면 파일과 함께 이 날짜·쪽수·크기를 고친다
+const MANUAL = { date: "2026년 11월 30일", pages: 66, size: "5MB" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
@@ -26,6 +29,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Wordmark />
           </Link>
           <span className="tagline">대한민국 법령·규칙을 한 폭으로 엮다.</span>
+          <a className="manual-link" href="/manual.pdf" download="KorLawWeave_사용자매뉴얼.pdf"
+             title={`${MANUAL.date} 화면 기준 · ${MANUAL.pages}쪽`}>
+            <span aria-hidden="true">📘</span> 사용자 매뉴얼 <small>PDF · {MANUAL.size}</small>
+          </a>
         </nav>
         {children}
       </body>
