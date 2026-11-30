@@ -1,6 +1,6 @@
 // 매뉴얼 캡처 2: 법령 관계도 화면(주민등록법 제29조의2 중심), 시행예정 비교(근로기준법), 행정규칙·자치법규 문서 관계도
 import { launch } from "./cdp.mjs";
-const B = "https://kor-lawweave.app";
+const B = process.env.MANUAL_BASE || "https://kor-lawweave.app"; // 배포 전 화면은 로컬 서버 주소로 찍는다
 const p = await launch({ width: 1440, height: 900, scale: 2 });
 const R = (sel, text) => p.rect(sel, text);
 const box = (r, n, pad = 0, nx) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n, nx });

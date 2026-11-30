@@ -1,6 +1,6 @@
 // 매뉴얼 캡처 5: 11-22 이후 추가 기능(관계도 다운로드 메뉴, 옛 이름 인용, 대표 사례 링크)
 import { launch } from "./cdp.mjs";
-const B = "https://kor-lawweave.app";
+const B = process.env.MANUAL_BASE || "https://kor-lawweave.app"; // 배포 전 화면은 로컬 서버 주소로 찍는다
 const p = await launch({ width: 1440, height: 900, scale: 2 });
 const R = (sel, text) => p.rect(sel, text);
 const box = (r, n, pad = 0, nx) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n, nx });

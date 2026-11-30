@@ -1,6 +1,6 @@
 // 매뉴얼 캡처 3: 여러 지자체 자치법규 묶음, 시행예정 조문 비교(근로기준법), 행정규칙·자치법규 문서 관계도
 import { launch } from "./cdp.mjs";
-const B = "https://kor-lawweave.app";
+const B = process.env.MANUAL_BASE || "https://kor-lawweave.app"; // 배포 전 화면은 로컬 서버 주소로 찍는다
 const p = await launch({ width: 1440, height: 900, scale: 2 });
 const R = (sel, text) => p.rect(sel, text);
 const box = (r, n, pad = 0) => ({ x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2, n });

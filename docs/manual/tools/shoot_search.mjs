@@ -1,6 +1,6 @@
 // 매뉴얼 캡처 1: 첫 화면과 검색 화면(1440 폭, 2배 해상도, 필요한 부분만 잘라 크게)
 import { launch } from "./cdp.mjs";
-const B = "https://kor-lawweave.app";
+const B = process.env.MANUAL_BASE || "https://kor-lawweave.app"; // 배포 전 화면은 로컬 서버 주소로 찍는다
 const VW = 1440;
 const p = await launch({ width: VW, height: 900, scale: 2 });
 const R = (sel, text) => p.rect(sel, text);
@@ -20,10 +20,10 @@ const resultBand = async (rows = 6) => {
 };
 try {
   await p.goto(B + "/");
-  // 첫 화면: 4 바로 보기 줄, 5 대표 사례 줄(11-25 추가)
+  // 첫 화면: 4 바로 보기 줄, 5 대표 사례 줄(11-25 추가), 6 머리글 매뉴얼 단추(11-30 추가)
   const rowOf = (sel) => p.eval(`(() => { const a = [...document.querySelectorAll("${sel} > *")]; const f = a[0].getBoundingClientRect(), l = a.at(-1).getBoundingClientRect(); return { x: f.left, y: Math.min(f.top, l.top), w: l.right - f.left, h: Math.max(f.bottom, l.bottom) - Math.min(f.top, l.top) }; })()`);
   const ex = await rowOf(".hero-examples:not(.hero-cases)"), cs = await rowOf(".hero-cases");
-  await p.mark([box(await R(".org-pick"), 1), box(await R(".hero-search input"), 2), box(await R(".hero-search button"), 3, 0, "r"), box(ex, 4, 2), box(cs, 5, 2)]);
+  await p.mark([box(await R(".org-pick"), 1), box(await R(".hero-search input"), 2), box(await R(".hero-search button"), 3, 0, "r"), box(ex, 4, 2), box(cs, 5, 2), box(await R(".manual-link"), 6, 0, "l")]);
   await p.shot("shots/01_home.png", band(0, cs.y + cs.h + 40));
   await p.unmark();
 
