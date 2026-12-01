@@ -16,6 +16,7 @@ export type CatDoc = { source: string; name: string; short: string; mst: string;
 export type Catalog = {
   index: Map<string, CatDoc[]>; loose: Map<string, CatDoc[]>;
   keys: Map<string, { list: string[]; set: Set<string> }>; renamed: Map<string, [string, boolean]>;
+  docs: Map<string, CatDoc>; // "source|MST" → 문서
 };
 export type Row = {
   src: [string, string, string]; type: string; scope: "내부" | "외부"; granularity: "조문" | "법령"; mutatis: boolean;
@@ -41,6 +42,7 @@ export function makeCatalog(docs: CatDoc[], keys: [string, string, string[]][], 
     index, loose: looseIdx,
     keys: new Map(keys.map(([s, m, l]) => [`${s}|${m}`, { list: l, set: new Set(l) }])),
     renamed: new Map(renamed.map(([k, n, ok]) => [k, [n, ok]])),
+    docs: new Map(docs.map((d) => [`${d.source}|${d.mst}`, d])),
   };
 }
 
@@ -120,12 +122,15 @@ function expand(keys: string[], start: [number, number], end: [number, number]):
 }
 
 // 문서 하나의 인용·특례 관계 행(build_relations.build의 한 문서 몫)
-export function buildRows(cat: Catalog, source: string, law: { name: string; mst: string; authority: string }, articles: StructArticle[]): Row[] {
+// only를 주면 그 조문 열쇠의 행만 만든다(약칭표는 문서 전체로 만든다)
+export function buildRows(cat: Catalog, source: string, law: { name: string; mst: string; authority: string }, articles: StructArticle[],
+  only?: string): Row[] {
   const known = (name: string) => cat.index.has(norm(name));
   const aliases = buildAliases(law.name, articles, known, source);
   const self: [string, string] = [source, law.mst];
   const out: Row[] = [];
   for (const a of articles) {
+    if (only !== undefined && a.article_key !== only) continue;
     for (const c of extract(a.본문, aliases, known)) {
       let note: string | null = null;
       let dst: [string, string] | null;
