@@ -40,7 +40,7 @@ test("위임 문구가 없어지면 하위 법령 조문이 사라짐으로, 새
   const { changes } = amendDiff({ ...base, outDeleg, text });
   const d = changes.filter((x) => x.type === "위임");
   assert.equal(d.find((x) => x.kind === "사라짐")?.rel_id, 7);
-  assert.ok(d.some((x) => x.kind === "생김" && x.reason.includes("행정안전부령으로정")));
+  assert.ok(d.some((x) => x.kind === "생김" && x.reason.includes("행정안전부령으로 정")));
 });
 
 test("가리키는 항이 개정안에 없으면 들어오는 인용을 점검으로", () => {

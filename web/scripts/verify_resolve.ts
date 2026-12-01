@@ -44,9 +44,8 @@ for (const [source, fname] of FILES) {
     // Python 행 중 이 문서 몫(src MST가 같은 연속 행)
     const pyRows: Record<string, unknown>[] = [];
     for (;;) {
-      const r = pending ?? (() => null)();
-      let row = r;
-      if (!row) { const n = await py.next(); if (n.done) break; row = JSON.parse(n.value); }
+      let row: Record<string, unknown> | null = pending;
+      if (!row) { const n = await py.next(); if (n.done) break; row = JSON.parse(n.value) as Record<string, unknown>; }
       if ((row!.src as string[])[1] !== law.MST) { pending = row; break; }
       pyRows.push(row!); pending = null;
     }

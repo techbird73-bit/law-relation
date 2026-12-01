@@ -17,7 +17,9 @@ export type Catalog = {
   index: Map<string, CatDoc[]>; loose: Map<string, CatDoc[]>;
   keys: Map<string, { list: string[]; set: Set<string> }>; renamed: Map<string, [string, boolean]>;
   docs: Map<string, CatDoc>; // "source|MST" → 문서
+  missing?: Set<string>;     // 조문 열쇠를 아직 안 받은 문서(웹: 한 번 돌려 모은 뒤 DB에서 받아 다시 돈다)
 };
+const NO_KEYS = { list: [] as string[], set: new Set<string>() };
 export type Row = {
   src: [string, string, string]; type: string; scope: "내부" | "외부"; granularity: "조문" | "법령"; mutatis: boolean;
   src_part: string; dst_part: string; dst_text: string; dst_note: string | null; evidence: string;
@@ -162,7 +164,9 @@ export function buildRows(cat: Catalog, source: string, law: { name: string; mst
         evidence: cpSlice(a.본문, Math.max(0, c.start - 40), c.start + cpLen(c.text) + 40),
       } as const;
       if (dst === null || level === "법령") { out.push({ ...base, dst, dst_key: null }); continue; }
-      const ks = cat.keys.get(`${dst[0]}|${dst[1]}`)!;
+      const kk = `${dst[0]}|${dst[1]}`;
+      let ks = cat.keys.get(kk);
+      if (!ks) { cat.missing?.add(kk); ks = NO_KEYS; }
       const targets = c.range_to ? expand(ks.list, [c.jo!, c.branch], c.range_to) : [pad(c.jo!, c.branch)];
       for (const k of targets) {
         const found = ks.set.has(k);
