@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/api/cron/dispatch?w=update", "schedule": "23 17 * * *" },
+    { "path": "/api/cron/dispatch?w=watch", "schedule": "47 0 * * *" }
+  ]
+}
