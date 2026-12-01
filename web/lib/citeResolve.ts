@@ -76,8 +76,28 @@ const cpSlice = (s: string, a: number, b: number) =>
   /[\uD800-\uDFFF]/.test(s) ? Array.from(s).slice(a, b).join("") : s.slice(a, b);
 const cpLen = (s: string) => (/[\uD800-\uDFFF]/.test(s) ? Array.from(s).length : s.length);
 
+// 글자로만 받은 조문(개정안)의 항·호 구조를 줄 머리로 알아낸다. 원본 XML로 만든 '구조'와 같은 꼴(줄 번호는 본문 줄 기준)
+// 항 머리: 원문자(①~⑳, ㉑~㉟) 또는 16항 이후 일부 법령이 쓰는 "<16>". 첫 줄은 "제3조(적용범위) ① …"처럼 조문 머리 뒤에 올 때만
+const HANG_HEAD = /^([①-⑳㉑-㉟]|<[0-9]+>)/u;
+const FIRST_LINE_HANG = /^제\s*[0-9]+\s*조(?:\s*의\s*[0-9]+)?\s*(?:\([^)]*\))?\s*([①-⑳㉑-㉟]|<[0-9]+>)/u;
+const HO_HEAD = /^([0-9]+(?:의[0-9]+)?\.)/u;
+export function inferStructure(text: string): NonNullable<StructArticle["구조"]> {
+  const out: NonNullable<StructArticle["구조"]> = [];
+  text.split("\n").forEach((line, i) => {
+    const l = line.trimStart();
+    const h = i > 0 ? HANG_HEAD.exec(l) : FIRST_LINE_HANG.exec(l);
+    if (h) { out.push({ 항: h[1], 줄: i, 호: [] }); return; }
+    const m = HO_HEAD.exec(l);
+    if (i > 0 && m) {
+      if (!out.length) out.push({ 항: undefined, 줄: null, 호: [] });
+      out[out.length - 1].호!.push({ 호: m[1], 줄: i });
+    }
+  });
+  return out;
+}
+
 // 인용이 나온 위치가 몇 항 몇 호인지(조문 구조의 줄 번호로)
-function srcPart(a: StructArticle, start: number): string {
+export function srcPart(a: StructArticle, start: number): string {
   const line = cpSlice(a.본문, 0, start).split("\n").length - 1;
   let label = "";
   for (const h of a.구조 ?? []) {
