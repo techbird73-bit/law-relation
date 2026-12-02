@@ -1082,8 +1082,12 @@ export function mount(root: HTMLElement, D: Graph, opts: { onFocus?: (a: FocusIn
   // 개정안 겹쳐 보기를 켜고 끈다. 지금 그 조문을 보고 있으면 확대·위치를 유지한 채 다시 그린다
   const setAmend = (ov: { id: string; changes: AmendMark[] } | null) => {
     amendOv = ov;
-    if (current && (!ov || ov.id === current)) focus(current, cy && cy.$id("C").length ? snapshot("C") : undefined);
-    else drawList(search.value.trim());
+    if (current && (!ov || ov.id === current)) {
+      focus(current, cy && cy.$id("C").length ? snapshot("C") : undefined);
+      // 결과가 오면 바뀐 잎과 기준 조문이 한 화면에 들게 맞춘다(새로 생긴 상대는 바깥쪽에 달려 화면 밖에 있곤 했다)
+      const hit = ov && cy ? cy.nodes(".am-add, .am-del, .am-chk").union(cy.$id("C")) : null;
+      if (hit && hit.length > 1) { cy.fit(hit, 40); if (cy.zoom() > 1) { cy.zoom(1); cy.center(hit); } }
+    } else drawList(search.value.trim());
   };
   const dispose = () => {
     eviObserver?.disconnect();
