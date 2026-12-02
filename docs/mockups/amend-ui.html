@@ -1,0 +1,210 @@
+<!doctype html>
+<!-- 개정안 영향 분석 화면(1단계-다) 시안: 전자정부법 제42조 개정 예시와 운영 API 실제 결과로 그린 정적 화면 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개정안 분석 시안</title>
+<style>
+:root{--bg:#f4f6f9;--panel:#fff;--line:#d7dde6;--ink:#18222f;--muted:#5b6878;--accent:#1f4e8c;--accent-soft:#e3ecf8;
+--add:#1f8a4c;--add-bg:#e2f4e8;--del:#c0392b;--del-bg:#fbe3e0;--chk:#d9822b;--chk-bg:#fdeeda;--xl:#1d7a46;
+--font:"Noto Sans KR","Malgun Gothic",sans-serif;--law:"Noto Serif KR","Batang",serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 var(--font)}
+.wrap{max-width:1400px;margin:0 auto;padding:16px}
+.note{background:#fffbe6;border:1px solid #f0d98a;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+.note b{color:#7a5a00}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px}
+h1{font-size:22px;margin:0}
+.sub{color:var(--muted);font-size:13px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.xl{background:var(--xl);color:#fff;border-color:var(--xl)}
+.btn.amend{background:#fff;border:1.5px solid var(--accent);color:var(--accent);font-weight:600}
+.grid{display:grid;grid-template-columns:230px 1fr 400px;gap:10px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;position:relative}
+.panel h2{font-size:14px;margin:0 0 8px}
+.list div{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:5px;font-size:13px;white-space:nowrap;overflow:hidden}
+.list .on{background:var(--accent);color:#fff}
+.list .sep{color:var(--muted);font-size:12px;padding-top:10px}
+.dot{display:inline-block;font-size:11px;border-radius:9px;padding:0 7px;margin-left:4px;font-weight:600}
+.dot.chk{background:var(--chk-bg);color:var(--chk)} .dot.am{background:#fff;color:var(--accent)}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--accent-soft);border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13px}
+.chip{border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600}
+.chip.add{background:var(--add-bg);color:var(--add)} .chip.del{background:var(--del-bg);color:var(--del)} .chip.chk{background:var(--chk-bg);color:var(--chk)}
+svg text{font-family:var(--font)}
+.mode{display:flex;gap:4px;margin-bottom:8px}
+.mode button{flex:1}
+.mode .sel{background:var(--accent);color:#fff;border-color:var(--accent)}
+.law{font-family:var(--law);font-size:13.5px;line-height:1.75;border:1px solid var(--line);border-radius:6px;padding:10px;background:#fcfdfe;max-height:420px;overflow:auto;white-space:pre-wrap}
+del{background:var(--del-bg);color:var(--del);text-decoration:line-through}
+ins{background:var(--add-bg);color:var(--add);text-decoration:none;border-bottom:2px solid var(--add)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.status{font-size:12px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600;background:#f8fafc}
+.badge{display:inline-block;min-width:44px;text-align:center;border-radius:4px;padding:1px 6px;font-weight:700;font-size:12px}
+.badge.add{background:var(--add-bg);color:var(--add)} .badge.del{background:var(--del-bg);color:var(--del)} .badge.chk{background:var(--chk-bg);color:var(--chk)}
+.callout{position:absolute;width:22px;height:22px;border-radius:50%;background:#e8590c;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px #fff}
+.legend{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.legend ol{margin:0;padding-left:20px} .legend li{margin:4px 0}
+.ask li{margin:6px 0}
+.small{font-size:12px;color:var(--muted)}
+.before{display:flex;gap:10px;align-items:center;margin:6px 0 10px}
+@media (max-width:1100px){.grid{grid-template-columns:1fr}.legend{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note"><b>시안</b> · 전자정부법 제42조를 고친 예시를 운영 중인 <code>/api/amend</code>에 실제로 넣어 받은 결과 4건으로 그렸습니다(색·배치만 확정용, 동작하지 않음).
+예시 개정: ① 「개인정보 보호법」 제24조제1항제1호 삭제 · ② "불송치결정ㆍ" 삭제, "대통령령" → "행정안전부령" · ③ 항 전체 삭제.
+주황 동그라미 번호는 아래 설명과 짝입니다.</div>
+
+<header>
+  <h1>전자정부법 관계도</h1>
+  <span class="sub">전자정부법 · 시행령 · 시행규칙 조문 221개 · 관계 11,620개</span>
+  <button class="btn xl">연관법령카드 내려받기 XLSX</button>
+</header>
+
+<div class="grid">
+  <!-- 왼쪽: 조문 목록 -->
+  <section class="panel">
+    <span class="callout" style="top:-9px;right:-9px">4</span>
+    <h2>조문</h2>
+    <div class="list">
+      <div>제40조 심사·승인·협의의… <span class="sub">16</span></div>
+      <div>제41조 행정정보 공동이용 <span class="sub">15</span></div>
+      <div class="on">제42조 정보주체의 사전동의 <span class="dot am">개정안</span></div>
+      <div>제43조 정보주체의 열람청… <span class="sub">24</span></div>
+      <div>제44조 행정정보 공동이용에… <span class="sub">5</span></div>
+      <div class="sep">전자정부법 시행령</div>
+      <div>제48조 공동이용의 절차 <span class="sub">12</span></div>
+      <div>제49조 정보주체의 사전동의 <span class="dot chk">점검</span></div>
+      <div>제50조 정보주체의 열람청구 <span class="sub">9</span></div>
+    </div>
+    <p class="small" style="margin-top:10px">개정안 때문에 영향받는 조문에 '점검'·'생김'·'사라짐' 표시가 붙고, 위의 거르기로 그것만 볼 수 있습니다.</p>
+  </section>
+
+  <!-- 가운데: 관계도 겹쳐 보기 -->
+  <section class="panel">
+    <span class="callout" style="top:-9px;left:-9px">3</span>
+    <div class="banner">
+      <b>개정안 겹쳐 보기</b>
+      <span class="chip add">생김 1</span><span class="chip del">사라짐 2</span><span class="chip chk">점검 1</span>
+      <span class="sub">· 바뀌지 않은 관계는 흐리게</span>
+      <span style="flex:1"></span>
+      <button class="btn">현행만 보기</button>
+    </div>
+    <svg viewBox="0 0 640 430" width="100%" role="img" aria-label="개정안 겹쳐 보기 관계도">
+      <!-- 흐린 기존 관계 -->
+      <g stroke="#c9d1dc" stroke-width="1.5" fill="none" opacity=".8">
+        <path d="M250 215 C 180 215, 170 60, 95 60"/>
+        <path d="M250 215 C 180 215, 170 120, 95 120"/>
+        <path d="M390 215 C 460 215, 470 380, 540 380"/>
+      </g>
+      <g font-size="11" fill="#9aa6b4">
+        <rect x="10" y="48" width="160" height="24" rx="5" fill="#f1f4f8" stroke="#dde3ea"/><text x="20" y="64">개인정보 보호법 제2조</text>
+        <rect x="10" y="108" width="160" height="24" rx="5" fill="#f1f4f8" stroke="#dde3ea"/><text x="20" y="124">개인정보 보호법 제18조</text>
+        <rect x="470" y="368" width="160" height="24" rx="5" fill="#f1f4f8" stroke="#dde3ea"/><text x="480" y="384">서식 등 피인용 140건</text>
+      </g>
+      <!-- 사라짐(빨강 점선) -->
+      <g stroke="#c0392b" stroke-width="2.5" fill="none" stroke-dasharray="7 5">
+        <path d="M250 215 C 180 215, 170 190, 95 190"/>
+        <path d="M250 215 C 180 215, 170 290, 95 290"/>
+      </g>
+      <g font-size="12">
+        <rect x="5" y="174" width="170" height="32" rx="6" fill="#fbe3e0" stroke="#c0392b"/>
+        <text x="14" y="188" fill="#c0392b" font-weight="700">사라짐 · 인용</text><text x="14" y="201" fill="#18222f" font-size="11">개인정보 보호법 제24조</text>
+        <rect x="5" y="274" width="170" height="32" rx="6" fill="#fbe3e0" stroke="#c0392b"/>
+        <text x="14" y="288" fill="#c0392b" font-weight="700">사라짐 · 개념차용</text><text x="14" y="301" fill="#18222f" font-size="11">형사소송법 제245조의6</text>
+      </g>
+      <!-- 생김(초록 굵은 선) -->
+      <path d="M390 215 C 460 215, 470 110, 540 110" stroke="#1f8a4c" stroke-width="3" fill="none"/>
+      <rect x="465" y="92" width="170" height="34" rx="6" fill="#e2f4e8" stroke="#1f8a4c"/>
+      <text x="474" y="106" fill="#1f8a4c" font-size="12" font-weight="700">생김 · 위임</text><text x="474" y="119" fill="#18222f" font-size="11">행정안전부령(정할 곳 확인)</text>
+      <!-- 점검(주황) 들어오는 방향 -->
+      <path d="M540 250 C 470 250, 460 225, 392 222" stroke="#d9822b" stroke-width="2.5" fill="none" marker-end="url(#ar)"/>
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#d9822b"/></marker></defs>
+      <rect x="465" y="236" width="170" height="34" rx="6" fill="#fdeeda" stroke="#d9822b"/>
+      <text x="474" y="250" fill="#b8661a" font-size="12" font-weight="700">점검 · 들어오는 인용</text><text x="474" y="263" fill="#18222f" font-size="11">전자정부법 시행령 제49조</text>
+      <!-- 가운데 기준 조문 -->
+      <rect x="250" y="195" width="140" height="42" rx="8" fill="#1f4e8c"/>
+      <text x="320" y="213" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">전자정부법 제42조</text>
+      <text x="320" y="228" text-anchor="middle" fill="#cfe0f7" font-size="11">개정안 적용 중</text>
+    </svg>
+    <p class="small">초록=생김, 빨강 점선=사라짐, 주황=점검 필요(이 조문을 가리키던 곳). 선을 누르면 오른쪽에 사유가 나옵니다.</p>
+  </section>
+
+  <!-- 오른쪽: 상세 + 개정안 입력 -->
+  <section class="panel">
+    <span class="callout" style="top:-9px;right:-9px">1</span>
+    <h2>상세</h2>
+    <div class="before"><span class="sub">기준 조문 · 제42조 정보주체의 사전동의</span><span style="flex:1"></span><button class="btn amend">개정안 입력</button></div>
+    <div class="mode"><button class="btn">현행</button><button class="btn">개정안 고치기</button><button class="btn sel">바뀐 곳 보기</button></div>
+    <span class="callout" style="top:128px;right:-9px">2</span>
+    <div class="law">제42조(정보주체의 사전동의)
+① 이용기관이 공동이용센터를 통하여 개인정보가 포함된 행정정보를 공동이용할 때에는 「개인정보 보호법」 제2조제3호의 정보주체(이하 "정보주체"라 한다)가 … 이 경우 「개인정보 보호법」 제18조제2항제1호ㆍ제19조제1호ㆍ제23조제1호<del> 및 제24조제1항제1호</del>에 따른 동의를 받은 것으로 본다.
+1. 공동이용의 목적 …
+② 제1항에도 불구하고 … 이용기관은 그 행정정보를 공동이용한 후 국회규칙, 대법원규칙, 헌법재판소규칙, 중앙선거관리위원회규칙 및 <del>대통령령</del><ins>행정안전부령</ins>으로 정하는 바에 따라 … 입건을 하지 아니하거나 <del>불송치결정ㆍ</del>불기소처분[수사중지(피의자중지로 한정한다) 또는 기소중지 결정은 제외한다]을 한 날 이후에 알 수 있도록 하여야 한다.
+1. … 4. …
+<del>③ 행정안전부장관은 제2항에 따라 정보주체의 사전동의 없이 공동이용할 수 있는 업무와 행정정보의 구체적인 범위를 대통령령으로 정하는 바에 따라 공개하여야 한다.</del></div>
+    <div class="row">
+      <span class="status">✓ 분석 완료 · 0.2초 · 입력을 멈추면 0.5초 뒤 다시 분석</span>
+    </div>
+    <div class="row">
+      <button class="btn">현행으로 되돌리기</button>
+      <button class="btn">개정안 닫기</button>
+    </div>
+    <p class="small" style="margin-top:10px">개정안은 이 브라우저에만 있고 서버에 저장하지 않습니다.</p>
+  </section>
+</div>
+
+<!-- 아래: 변화 목록 -->
+<section class="panel" style="margin-top:10px">
+  <span class="callout" style="top:-9px;left:-9px">5</span>
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+    <h2 style="margin:0">관계 변화 4건</h2>
+    <span class="chip add">생김 1</span><span class="chip del">사라짐 2</span><span class="chip chk">점검 1</span>
+    <span style="flex:1"></span>
+    <button class="btn xl">변화 목록 내려받기 XLSX</button>
+  </div>
+  <table>
+    <thead><tr><th style="width:70px">결과</th><th style="width:80px">종류</th><th style="width:90px">방향</th><th style="width:260px">상대 조문</th><th>사유</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge del">사라짐</span></td><td>인용</td><td>이 조문 →</td><td>개인정보 보호법 제24조</td><td>개정안에서 빠짐 — "「개인정보 보호법」 제24조제1항제1호"</td></tr>
+      <tr><td><span class="badge add">생김</span></td><td>위임</td><td>이 조문 →</td><td>하위 법령(정할 곳 확인 필요)</td><td>새 위임 문구 "행정안전부령으로 정하" — 하위 법령에 정할 사항이 생김</td></tr>
+      <tr><td><span class="badge chk">점검</span></td><td>인용</td><td>→ 이 조문</td><td>전자정부법 시행령 제49조(정보주체의 사전동의)</td><td>가리키는 제3항 없음(번호가 바뀌었거나 삭제됨) — 표기 "「전자정부법」 제42조제3항"</td></tr>
+      <tr><td><span class="badge del">사라짐</span></td><td>개념차용</td><td>이 조문 →</td><td>형사소송법 제245조의6(고소인등에 대한 송부통지)</td><td>빌려 쓰던 용어 빠짐 — "불송치결정"</td></tr>
+    </tbody>
+  </table>
+  <p class="small">점검이 많을 때(예: 제2항제4호를 지우면 서식 140여 곳)는 법령별로 묶어 "디자인보호법 시행규칙 서식 6곳"처럼 한 줄로 접고, 누르면 펼칩니다.</p>
+</section>
+
+<div class="legend">
+  <section class="panel">
+    <h2>화면 설명</h2>
+    <ol>
+      <li><b>개정안 입력 단추</b>: 오른쪽 상세 칸의 기준 조문 옆. 누르면 현행 전체 본문이 채워진 입력칸이 열립니다(관계도용으로 잘린 본문이 아니라 전체 본문을 따로 받음).</li>
+      <li><b>세 가지 보기</b>: 현행 · 개정안 고치기(입력칸) · 바뀐 곳 보기(지운 글자 빨강 줄, 넣은 글자 초록 밑줄).</li>
+      <li><b>관계도 겹쳐 보기</b>: 기존 관계도 위에 생김 초록, 사라짐 빨강 점선, 점검 주황. 바뀌지 않은 관계는 흐리게. '현행만 보기'로 끔.</li>
+      <li><b>왼쪽 조문 목록 표시</b>: 기준 조문엔 '개정안', 영향받는 같은 체계 조문엔 '점검' 등을 붙임.</li>
+      <li><b>변화 목록</b>: 관계도 아래 전체 폭. 결과·종류·방향·상대 조문·사유, 엑셀 내려받기.</li>
+    </ol>
+  </section>
+  <section class="panel ask">
+    <h2>정해 주실 것</h2>
+    <ol>
+      <li><b>분석 시점</b>: 입력을 멈추면 자동(0.5초 뒤) / '분석' 단추를 눌러야 실행 — 시안은 자동.</li>
+      <li><b>변화 목록 위치</b>: 관계도 아래 전체 폭(시안) / 오른쪽 상세 칸 안.</li>
+      <li><b>점검이 많을 때</b>: 법령별로 접어 묶기(시안) / 모두 펼쳐 보이기.</li>
+      <li><b>엑셀</b>: 변화 목록만 담은 새 양식(시안) / 기존 연관법령카드 양식에 '개정안 영향' 시트를 더하기.</li>
+      <li><b>행정규칙·자치법규</b>: 법령 체계에만 단추(1단계) / 모든 문서에.</li>
+    </ol>
+  </section>
+</div>
+
+</div>
+</body>
+</html>
