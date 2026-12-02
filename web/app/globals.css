@@ -396,10 +396,16 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .loader-mark .book .page { stroke: var(--accent); fill: var(--panel); transform-origin: 60px 60px; animation: loader-flip 1.8s ease-in-out infinite; }
 .loader-label { margin: 6px 0 0; font-family: var(--font-law); font-weight: 700; font-size: 1.05rem; }
 .loader-sub { margin: 0; color: var(--muted); font-size: .85rem; }
+.loader-mark .compare rect { fill: var(--panel); stroke: var(--ink); stroke-width: 2.4; }
+.loader-mark .compare .ln { stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; }
+.loader-mark .compare .flow { stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 5 5; animation: loader-flow .9s linear infinite; }
+.loader-mark .compare .add { stroke: var(--am-add); }
+.loader-mark .compare .del { stroke: var(--am-del); }
+@keyframes loader-flow { to { stroke-dashoffset: -20; } }
 @keyframes loader-spin { to { transform: rotate(360deg); } }
 @keyframes loader-flip { 0%, 15% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 85%, 100% { transform: scaleX(1); } }
 @keyframes loader-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .loader-mark .ring, .loader-mark .book .page, .loader-overlay { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .loader-mark .ring, .loader-mark .book .page, .loader-mark .compare .flow, .loader-overlay { animation: none; } }
 /* 본문 조문이 없는 문서 안내 */
 .empty-doc { max-width: 720px; padding: 20px 24px; }
 .empty-doc h2 { font-family: var(--font-head); font-size: 1.1rem; margin: 0 0 8px; }

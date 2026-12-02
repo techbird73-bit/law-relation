@@ -4,10 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AmendResult } from "@/lib/amend";
 import type { FocusInfo } from "@/lib/mindmap";
 import { textDiff } from "@/lib/textDiff";
+import Loader from "../../Loader";
 
 type Props = { focus: FocusInfo; onResult: (r: AmendResult | null, text?: string) => void; onClose: () => void };
 type Mode = "now" | "edit" | "diff";
 const MAX_TEXT = 20000; // 서버 lib/amend.ts MAX_TEXT와 같게
+const SLOW_MS = 800; // 분석이 이보다 오래 걸릴 때만 가운데 알림을 띄운다(짧은 분석마다 깜빡이지 않게)
 
 export default function AmendPanel({ focus, onResult, onClose }: Props) {
   const [orig, setOrig] = useState<{ id: number; text: string } | null>(null);
@@ -15,6 +17,7 @@ export default function AmendPanel({ focus, onResult, onClose }: Props) {
   const [mode, setMode] = useState<Mode>("edit");
   const [status, setStatus] = useState<"load" | "same" | "busy" | "done" | string>("load");
   const [took, setTook] = useState(0);
+  const [slow, setSlow] = useState(false);
   const result = useRef(onResult);
   result.current = onResult;
 
@@ -56,6 +59,13 @@ export default function AmendPanel({ focus, onResult, onClose }: Props) {
     return () => { clearTimeout(t); ctrl.abort(); };
   }, [draft, orig]);
 
+  // 분석이 SLOW_MS를 넘기면 관계도를 처음 열 때처럼 가운데 알림을 띄운다
+  useEffect(() => {
+    if (status !== "busy") { setSlow(false); return; }
+    const t = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [status]);
+
   const pieces = useMemo(() => (orig && mode === "diff" ? textDiff(orig.text, draft) : []), [orig, draft, mode]);
   // 바뀐 곳 보기를 열면 처음 바뀐 곳이 상자 가운데 오게 한다(긴 조문에서 바뀐 곳이 아래에 숨지 않게)
   const diffBox = useRef<HTMLDivElement>(null);
@@ -94,6 +104,7 @@ export default function AmendPanel({ focus, onResult, onClose }: Props) {
           <span className="amend-hint">개정안은 이 브라우저에만 있고 서버에 저장하지 않습니다.</span>
         </div>
       </>}
+      {slow && <Loader mark="compare" label={`${focus.label} 개정안을 분석하고 있습니다`} sub="현행과 견주어 인용·위임·특례·개념차용이 어떻게 바뀌는지 찾는 중입니다. 처음 한 번은 5초쯤 걸릴 수 있습니다." />}
     </div>
   );
 }

@@ -3,12 +3,14 @@
 import { useState } from "react";
 import type { AmendChange, AmendResult } from "@/lib/amend";
 import type { AiResult } from "@/lib/amendAi";
+import Loader from "../../Loader";
 
 // AI 판정 결과 중 화면이 쓰는 것(changes는 규칙 결과 + AI 개념차용, picks.index는 changes 안 번호)
 export type AiView = Pick<AiResult, "changes" | "summary" | "cost" | "dropped"> & { cached?: boolean };
 type Change = AmendChange & { ai?: boolean };
 
 const KIND_CLS: Record<string, string> = { "생김": "add", "후보": "add", "사라짐": "del", "점검": "chk" };
+const AI_BUSY = "AI가 판정하는 중…";
 const ORDER = ["사라짐", "생김", "후보", "점검"];
 const GROUP_MIN = 2; // 같은 법령에서 들어오는 점검이 이만큼 이상이면 한 줄로 접는다(서식 하나가 같은 표기를 두 번 쓰는 일이 많다)
 const dirText = (c: AmendChange) => (c.dir === "나감" ? "이 조문 →" : "→ 이 조문");
@@ -30,7 +32,7 @@ export default function AmendChanges({ result, name, text, ai, aiOn, onAi }: Pro
   const [aiBusy, setAiBusy] = useState("");
   // AI 판정: 누를 때만 부른다. 같은 본문으로 부르고, 결과는 부모가 관계도·목록에 합친다
   const runAi = async () => {
-    setAiBusy("AI가 판정하는 중… (10초 안팎)");
+    setAiBusy(AI_BUSY);
     try {
       const res = await fetch("/api/amend/ai", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ article_id: result.article.id, text }) });
@@ -110,11 +112,12 @@ export default function AmendChanges({ result, name, text, ai, aiOn, onAi }: Pro
         {["생김", "사라짐", "점검"].map((k) => n[k] ? <span key={k} className={`am-badge am-${KIND_CLS[k]}`}>{k} {n[k]}</span> : null)}
         <span style={{ flex: 1 }} />
         {busy && <span className="amend-hint" role="status">{busy}</span>}
-        {aiOn && !ai && <button type="button" className="btn ai-btn" onClick={runAi} disabled={!!aiBusy && aiBusy.startsWith("AI가")}
+        {aiOn && !ai && <button type="button" className="btn ai-btn" onClick={runAi} disabled={aiBusy === AI_BUSY}
           title="새로 생기는 개념차용을 AI로 판정하고, 함께 고칠 조문을 요약합니다. 누르면 개정안 본문이 Anthropic(Claude)으로 보내집니다">AI로 더 보기</button>}
         {result.changes.length > 0 && <button type="button" className="btn xl-btn" onClick={download} aria-busy={busy === "만드는 중…"}>변화 목록 내려받기 XLSX</button>}
       </div>
-      {aiOn && !ai && <p className="amend-hint">{aiBusy || "‘AI로 더 보기’를 누르면 개정안 본문이 Anthropic(Claude)으로 보내져 새 개념차용을 판정하고 함께 고칠 조문을 요약합니다(저장하지 않음)."}</p>}
+      {aiOn && !ai && aiBusy && aiBusy !== AI_BUSY && <p className="amend-hint">{aiBusy}</p>}
+      {aiBusy === AI_BUSY && <Loader mark="compare" label="AI가 판정하고 있습니다" sub="새로 생기는 개념차용을 판정하고 함께 고칠 조문을 요약합니다. 10초 안팎 걸립니다." />}
       {ai && <div className="ai-summary">
         <p><span className="am-badge am-ai">AI 요약</span>{ai.summary.text}</p>
         {ai.summary.picks.length > 0 && <ol>{ai.summary.picks.map((p, i) => (
