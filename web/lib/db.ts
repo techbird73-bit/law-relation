@@ -18,3 +18,15 @@ export async function q<T = Record<string, unknown>>(text: string, params: unkno
   const r = await pool().query(text, params);
   return r.rows as T[];
 }
+
+// 시간 제한을 둔 조회: 연결 하나를 빌려 statement_timeout을 걸고 끝나면 되돌린다(넘으면 오류). 맞는 행이 없으면 표를 끝까지 훑는 조회에 쓴다
+export async function qWithin<T = Record<string, unknown>>(ms: number, text: string, params: unknown[] = []): Promise<T[]> {
+  const c = await pool().connect();
+  try {
+    await c.query(`set statement_timeout = ${Math.max(1, Math.floor(ms))}`);
+    return (await c.query(text, params)).rows as T[];
+  } finally {
+    await c.query("reset statement_timeout").catch(() => {});
+    c.release();
+  }
+}

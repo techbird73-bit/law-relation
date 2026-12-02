@@ -7,7 +7,7 @@ import type { FocusInfo, MountApi } from "@/lib/mindmap";
 import Loader from "../../Loader";
 import { track } from "../../Track";
 import AmendPanel from "./AmendPanel";
-import AmendChanges, { amendCounts } from "./AmendChanges";
+import AmendChanges, { amendCounts, type AiView } from "./AmendChanges";
 
 // 개정안 입력 칸을 놓는 자리(2026-12-02 사용자 "지금 시안으로 해보고 맘에 안들면 팝업으로 바꿀 수 있게"):
 // "inline"은 오른쪽 상세 칸 머리, "popup"은 관계도 위 오른쪽에 뜨는 창. 같은 AmendPanel을 쓰므로 이 값만 바꾸면 된다
@@ -25,7 +25,8 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
   const api_ = useRef<MountApi | null>(null);
   const [focus, setFocus] = useState<FocusInfo | null>(null);
   const [amendOpen, setAmendOpen] = useState(false);
-  const [amend, setAmend] = useState<{ id: string; r: AmendResult } | null>(null);
+  // r: 규칙 결과(AI를 돌리면 AI 개념차용을 합친 결과로 바뀜), text: 그 결과를 낸 개정안 본문, ai: AI 요약
+  const [amend, setAmend] = useState<{ id: string; r: AmendResult & { ai?: boolean }; text: string; ai?: AiView } | null>(null);
   const [overlay, setOverlay] = useState(true);
   const amendable = !api && !!focus;
   const onFocus = useCallback((a: FocusInfo | null) => setFocus((p) => (p?.id === a?.id ? p : a)), []);
@@ -36,8 +37,8 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
   useEffect(() => {
     api_.current?.setAmend(amend && overlay ? { id: amend.id, changes: amend.r.changes } : null);
   }, [amend, overlay]);
-  const onResult = useCallback((r: AmendResult | null) => {
-    setAmend((p) => (r && focus ? { id: focus.id, r } : p && !r ? null : p));
+  const onResult = useCallback((r: AmendResult | null, text?: string) => {
+    setAmend((p) => (r && focus ? { id: focus.id, r, text: text ?? "" } : p && !r ? null : p));
     if (r) setOverlay(true);
   }, [focus]);
   const closeAmend = useCallback(() => { setAmendOpen(false); setAmend(null); }, []);
@@ -184,7 +185,8 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
         </section>
       </main>
       {AMEND_LAYOUT === "popup" && panel && <div className="amend-pop" role="dialog" aria-label="개정안 입력">{panel}</div>}
-      {amend && <AmendChanges result={amend.r} name={name} />}
+      {amend && <AmendChanges result={amend.r} name={name} text={amend.text} ai={amend.ai} aiOn={!!amend.r.ai}
+        onAi={(v) => setAmend((p) => (p && p.text === amend.text ? { ...p, r: { ...p.r, changes: v.changes }, ai: v } : p))} />}
       {state === "loading" && (
         <Loader label={`${name} 관계도를 엮고 있습니다`} sub="관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." />
       )}

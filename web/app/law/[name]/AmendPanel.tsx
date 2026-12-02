@@ -5,7 +5,7 @@ import type { AmendResult } from "@/lib/amend";
 import type { FocusInfo } from "@/lib/mindmap";
 import { textDiff } from "@/lib/textDiff";
 
-type Props = { focus: FocusInfo; onResult: (r: AmendResult | null) => void; onClose: () => void };
+type Props = { focus: FocusInfo; onResult: (r: AmendResult | null, text?: string) => void; onClose: () => void };
 type Mode = "now" | "edit" | "diff";
 const MAX_TEXT = 20000; // 서버 lib/amend.ts MAX_TEXT와 같게
 
@@ -48,7 +48,7 @@ export default function AmendPanel({ focus, onResult, onClose }: Props) {
         if (!res.ok) throw new Error(body.error || `분석 실패(${res.status})`);
         setTook(performance.now() - t0);
         setStatus("done");
-        result.current(body as AmendResult);
+        result.current(body as AmendResult, draft);
       } catch (e) {
         if (!ctrl.signal.aborted) setStatus(e instanceof Error ? e.message : String(e));
       }
