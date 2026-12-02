@@ -4,6 +4,7 @@
   --accent-soft: #e3ecf8; --own: #1f4e8c; --other: #8a97a8; --ordin: #c9902a; --whole: #6d5aa8;
   --e-cite: #3a76c4; --e-internal: #9aa6b4; --e-deleg: #2f8a5b; --e-special: #d0662a; --e-similar: #8e44ad; --e-coamend: #b03a48; --e-concept: #0f8a8a;
   --xl: #1d7a46; --xl-hover: #15623a; --xl-ink: #ffffff; --pend-bg: #fde7c8; --pend-ink: #9a4a00; /* 엑셀 내려받기 버튼(엑셀을 떠올리는 초록) */
+  --am-add: #1f8a4c; --am-add-bg: #e2f4e8; --am-del: #c0392b; --am-del-bg: #fbe3e0; --am-chk: #c86f17; --am-chk-bg: #fdeeda; /* 개정안 생김·사라짐·점검 */
   --font-text: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-head: "IBM Plex Sans KR", "Noto Sans KR", "Malgun Gothic", sans-serif;
   --font-law: "Noto Serif KR", "Batang", "AppleMyungjo", serif; /* 법전 느낌의 명조 */
@@ -13,12 +14,14 @@
   --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
   --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783; --e-concept: #4cc7c7;
   --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12; --pend-bg: #4a3313; --pend-ink: #ffc178;
+  --am-add: #5cc08d; --am-add-bg: #17331f; --am-del: #f07a6c; --am-del-bg: #3d1d1a; --am-chk: #f0a050; --am-chk-bg: #3d2a12;
   color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #11161d; --panel: #18202a; --line: #2b3644; --ink: #e4e9f0; --muted: #94a2b4; --accent: #7fb0f0;
   --accent-soft: #1f2d40; --own: #7fb0f0; --other: #7c8898; --ordin: #e0b25a; --whole: #a594e0;
   --e-cite: #6aa3ea; --e-internal: #66727f; --e-deleg: #5cc08d; --e-special: #f08d55; --e-similar: #c08ae0; --e-coamend: #e07783; --e-concept: #4cc7c7;
   --xl: #5cc08d; --xl-hover: #7dd3a6; --xl-ink: #0b1a12; --pend-bg: #4a3313; --pend-ink: #ffc178;
+  --am-add: #5cc08d; --am-add-bg: #17331f; --am-del: #f07a6c; --am-del-bg: #3d1d1a; --am-chk: #f0a050; --am-chk-bg: #3d2a12;
   color-scheme: dark }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -401,3 +404,46 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .empty-doc h2 { font-family: var(--font-head); font-size: 1.1rem; margin: 0 0 8px; }
 .empty-doc p { margin: 6px 0; color: var(--muted); line-height: 1.7; }
 .empty-doc .btn { font-size: .92rem; padding: 7px 14px; margin-top: 6px; }
+/* 개정안 영향 분석(2026-12-02): 상세 칸 머리의 입력 단추, 입력 칸(상세 칸 안 또는 팝업), 관계도 위 안내 줄, 변화 목록 표 */
+.detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 10px; }
+.btn.amend-open { border: 1.5px solid var(--accent); color: var(--accent); font-weight: 700; padding: 3px 10px; }
+.btn.amend-open:hover { background: var(--accent-soft); }
+.amend-slot { flex: none; max-height: 62%; overflow: auto; padding: 0 12px 8px; border-bottom: 2px solid var(--accent-soft); margin-bottom: 6px; }
+.amend-panel { display: flex; flex-direction: column; gap: 6px; }
+.amend-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .88rem; }
+.amend-modes { display: flex; gap: 4px; }
+.amend-modes .btn { flex: 1; padding: 4px 6px; }
+.amend-modes .btn[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 600; }
+.amend-input, .amend-text { width: 100%; font-family: var(--font-law); font-size: .9rem; line-height: 1.75; border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px; background: var(--bg); color: var(--ink); white-space: pre-wrap; }
+.amend-input { resize: vertical; min-height: 220px; }
+.amend-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.amend-text { max-height: 360px; overflow: auto; }
+.amend-text del { background: var(--am-del-bg); color: var(--am-del); text-decoration: line-through; }
+.amend-text ins { background: var(--am-add-bg); color: var(--am-add); text-decoration: none; border-bottom: 2px solid var(--am-add); }
+.amend-status { margin: 0; font-size: .78rem; color: var(--muted); }
+.amend-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.amend-hint { font-size: .75rem; color: var(--muted); margin: 0; }
+.am-badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: 0 6px; border-radius: 4px; margin-right: 4px; white-space: nowrap; }
+.am-badge.am-add { background: var(--am-add-bg); color: var(--am-add); }
+.am-badge.am-del { background: var(--am-del-bg); color: var(--am-del); }
+.am-badge.am-chk { background: var(--am-chk-bg); color: var(--am-chk); }
+.am-badge.am-base { background: var(--accent-soft); color: var(--accent); }
+.art[aria-current="true"] .am-badge.am-base { background: var(--panel); }
+.amend-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: var(--accent-soft); border-radius: 8px;
+  padding: 4px 8px; font-size: .8rem; }
+.amend-banner .btn { padding: 1px 8px; font-size: .76rem; }
+.amend-changes { flex: none; padding: 0 12px 10px; } /* 관계도 칸 아래에 붙고, 길면 페이지가 늘어난다 */
+.amend-changes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; }
+.amend-changes-head h2 { padding: 0; margin-right: 6px; font-size: .9rem; color: var(--ink); }
+.btn.xl-btn { background: var(--xl); border-color: var(--xl); color: var(--xl-ink); font-weight: 600; }
+.btn.xl-btn:hover { background: var(--xl-hover); }
+.amend-table-wrap { overflow-x: auto; }
+.amend-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.amend-table th, .amend-table td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.amend-table th { color: var(--muted); font-weight: 600; background: var(--bg); white-space: nowrap; }
+.amend-table td:nth-child(-n+3) { white-space: nowrap; }
+.amend-table .amend-fold .btn { padding: 0 8px; font-size: .75rem; }
+/* 팝업 자리(AMEND_LAYOUT = "popup"): 관계도 위 오른쪽에 뜬다 */
+.amend-pop { position: fixed; top: 90px; right: 24px; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 120px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / .25); padding: 12px; z-index: 40; }

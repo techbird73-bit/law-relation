@@ -9,7 +9,14 @@ import { highlight } from "./highlight";
 import { composeCanvas, exportFileName, savePdf, savePng } from "./graphExport";
 import ORG_PARENTS from "./orgParents.json";
 
-export function mount(root: HTMLElement, D: Graph): () => void {
+// 개정안 겹쳐 보기에 쓰는 변화 항목(서버 AmendChange 중 화면이 쓰는 부분)
+export type AmendMark = { kind: "생김" | "사라짐" | "점검" | "후보"; type: string; dir: "나감" | "들어옴"; target: string;
+  at?: { law: number; article: number | null; key: string | null; name: string; authority: string; source: string } };
+// 조문 중심으로 옮길 때 화면(React)에 알리는 기준 조문 정보. 개요로 가면 null
+export type FocusInfo = { id: string; law: number; key: string; label: string; title: string; lawName: string };
+export type MountApi = { dispose: () => void; setAmend: (ov: { id: string; changes: AmendMark[] } | null) => void };
+
+export function mount(root: HTMLElement, D: Graph, opts: { onFocus?: (a: FocusInfo | null) => void } = {}): MountApi {
   const $ = (id: string) => root.querySelector("#" + id) as HTMLElement;
   const LAWS: Record<number, any> = Object.fromEntries(D.laws.map((l) => [l.id, l]));
   // 체계 안 법령은 법률 → 시행령 → 시행규칙 순서로 보인다(이름 가나다순이면 시행규칙이 시행령보다 앞선다)
@@ -202,7 +209,10 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         b.title = `${a.label} ${a.title}`.trim(); // 제목이 길어 잘려도 마우스를 올리면 전부 보인다
         b.setAttribute("aria-current", String(id === current));
         const pend = PEND[id] ? `<span class="pend" title="${esc(PEND[id].map(pendWhen).join(", "))}">시행예정</span>` : "";
-        b.innerHTML = `<span>${pend}${esc(a.label)} ${esc(a.title)}</span><span class="n">${(degree[id] || 0).toLocaleString()}</span>`;
+        // 개정안 겹쳐 보기 중이면 기준 조문엔 '개정안', 영향받는 같은 체계 조문엔 생김·사라짐·점검 표시
+        const amk = amendOv ? (amendOv.id === id ? "개정안" : amendOv.changes.find((c) => amRef(c) === id)?.kind) : undefined;
+        const amb = amk ? `<span class="am-badge am-${amk === "개정안" ? "base" : AM_CLS[amk].split(" ")[0].slice(3)}">${esc(amk)}</span>` : "";
+        b.innerHTML = `<span>${pend}${esc(a.label)} ${esc(a.title)}</span><span class="n">${amb}${(degree[id] || 0).toLocaleString()}</span>`;
         b.addEventListener("click", () => go(id));
         list.appendChild(b);
       });
@@ -215,6 +225,19 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   // 왼쪽은 이 조문이 기대는 조문(인용·상위 위임·예외를 둔 대상·차용한 개념), 오른쪽은 이 조문을 고치면 영향받는 조문(피인용·위임·특례·개념차용됨)
   // 각 쪽은 소관기관 → 법령 → 조문 순으로 가지를 뻗고, 단계마다 이름(가나다)·조문번호 순으로 정렬한다
   let cy: any = null, current: string | null = null, viewKey: string | null = null;
+  // 개정안 겹쳐 보기: 그 조문을 가운데 둘 때만 생김·사라짐·점검 색을 입히고 나머지 관계는 흐리게 한다
+  let amendOv: { id: string; changes: AmendMark[] } | null = null;
+  const AM_CLS: Record<string, string> = { "생김": "am-add", "후보": "am-add am-maybe", "사라짐": "am-del", "점검": "am-chk" };
+  const NEW_DELEG_LAW = -1; // 정할 곳을 아직 모르는 새 위임(하위 법령)을 매달 가짜 법령
+  // 변화 항목 → 관계도 마디 열쇠(같은 체계 조문 a:법령:열쇠, 다른 조문 o:조문id, 조문이 없으면 l:법령)
+  const amRef = (c: AmendMark) => {
+    const t = c.at;
+    if (!t) return c.type === "위임" && c.kind === "생김" ? `l:${NEW_DELEG_LAW}` : null;
+    if (t.key && D.articles[`a:${t.law}:${t.key}`]) return `a:${t.law}:${t.key}`;
+    return t.article != null ? `o:${t.article}` : `l:${t.law}`;
+  };
+  // 변화가 걸릴 가지: 들어오는 것·나가는 위임은 오른쪽(영향받는 쪽), 나머지 나가는 것은 왼쪽(기대는 쪽)
+  const amSide = (c: AmendMark) => (c.dir === "들어옴" || c.type === "위임" ? "aff" : "dep");
   let collapsed = new Set<string>(), authIds: string[] = [];
   let expandFirst = new URLSearchParams(location.search).get("expand") === "1";
   KIND_COLOR["자치법규"] = "ordin";
@@ -258,6 +281,14 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         padding: 12, label: "data(label)", "text-valign": "top", "text-halign": "center", "text-margin-y": -4, "font-size": 12,
         "font-weight": 700, width: "auto", height: "auto" } },
       ...Object.values(SRC_COLOR).map((c) => ({ selector: `node.grp-${c}`, style: { "border-color": css(c), color: css(c), "background-color": css(c) } })),
+      // 개정안 겹쳐 보기: 생김 초록, 사라짐 빨강 점선, 점검 주황, 바뀌지 않은 것은 흐리게
+      { selector: ".am-dim", style: { opacity: 0.22 } },
+      ...["add", "del", "chk"].map((k) => ({ selector: `node.am-${k}`, style: { "border-color": css(`am-${k}`), "border-width": 2.5,
+        "background-color": css(`am-${k}-bg`), "font-weight": 700 } })),
+      ...["add", "del", "chk"].map((k) => ({ selector: `edge.am-${k}`, style: { "line-color": css(`am-${k}`), width: 3, opacity: 1 } })),
+      { selector: "edge.am-del", style: { "line-style": "dashed" } },
+      { selector: "node.am-maybe", style: { "border-style": "dashed" } },
+      { selector: "edge.am-maybe", style: { "line-style": "dashed" } },
     ];
   }
   const visibleEdges = () => D.edges.filter((e) => on[KIND_GROUP[e.kind]] && (on["하"] || e.necessity !== "하"));
@@ -388,6 +419,7 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   let innerByLaw: Record<number, number> = {}; // 개요 '같은 체계 안' 가지: 법령 id → 그 법령 조문에서 나간 같은 체계 안 관계 수
   function overview(keep?: any) {
     current = null; setHash(""); shown = null; selRef = null;
+    opts.onFocus?.(null);
     const per: Record<string, Record<number, number>> = { dep: {}, aff: {}, none: {} }, perLaw: Record<number, number> = {};
     // 다른 법령으로 가지 않는 관계(같은 체계 조문·자기 법령 전체·대상 미상)는 '같은 체계 안' 가지에 쓰는 법령별로 모은다
     const inner: Graph["edges"] = [];
@@ -462,6 +494,8 @@ export function mount(root: HTMLElement, D: Graph): () => void {
         { ref: L.ref, rel: L.n, sort, kind: kinds[0], cls: `leaf k-${KIND_COLOR[kinds[0]] || "e-internal"}`, ecls,
           ew: L.nec === "상" ? 4 : L.nec === "중" ? 3 : 1.8 }) });
     });
+    const am = amendOv && amendOv.id === id ? amendOv.changes : null;
+    if (am) overlayAmend(am, items);
     const branches: Record<string, any[]> = {};
     Object.entries(items).forEach(([k, l]) => { branches[k] = groupTree(l, (lid) => lawName(lid), k); });
     const bundles = on["자치법규"] ? D.ordin_bundles.filter((b) => b.from === id) : [];
@@ -475,11 +509,45 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     // 첫 화면 대표 사례 링크(?expand=1)로 들어온 첫 조문은 잎이 많아도 모두 펼쳐 둔다(11-25 사용자 요청)
     prepareFold(id, r, leaves.size > 80 && !expandFirst);
     expandFirst = false;
+    // 바뀐 관계가 든 소관기관 가지는 접혀 있어도 펴고, 바뀐 것이 없는 소관기관·법령 가지는 흐리게 한다
+    if (am) r.children.forEach((h: any) => h.children.forEach((a: any) => {
+      const hit = (n: any): boolean => (n.am ? true : n.children.some(hit));
+      if (!hit(a)) { a.cls += " am-dim"; a.ecls = "am-dim"; return; }
+      collapsed.delete(a.id);
+      a.children.forEach((l: any) => { if (!hit(l)) { l.cls += " am-dim"; l.ecls = "am-dim"; } });
+    }));
     draw(layoutTree(r), keep);
-    $("crumb").textContent = `${lawName(a.law)} ${a.label} 중심 · 관계 ${rels.length + bundles.length}개` +
+    $("crumb").textContent = (am ? "개정안 겹쳐 보기 · " : "") + `${lawName(a.law)} ${a.label} 중심 · 관계 ${rels.length + bundles.length}개` +
       (unknown ? ` · 대상 미상 ${unknown}개는 상세에만` : "") + " · 왼쪽 기대는 조문, 오른쪽 영향받는 조문 · 소관기관을 누르면 접고 펼쳐요";
     showArticle(id, rels, bundles);
     drawList(search.value.trim());
+    opts.onFocus?.({ id, law: a.law, key: a.key, label: a.label, title: a.title, lawName: lawName(a.law) });
+  }
+
+  // 잎마다 변화 표시를 붙이고, 관계도에 없는 상대(새로 생긴 인용 등)는 잎을 새로 단다. 바뀌지 않은 잎은 흐리게
+  function overlayAmend(changes: AmendMark[], items: Record<string, any[]>) {
+    const bySide = new Map<string, any>();
+    Object.entries(items).forEach(([side, l]) => l.forEach((it) => bySide.set(`${side}|${it.leaf.ref}`, it.leaf)));
+    const marked = new Set<any>();
+    changes.forEach((c) => {
+      const ref = amRef(c);
+      if (!ref) return;
+      const side = amSide(c);
+      const t = c.at;
+      if (t && !LAWS[t.law]) LAWS[t.law] = { id: t.law, name: t.name, own: false, source: t.source, authority: t.authority };
+      if (ref === `l:${NEW_DELEG_LAW}` && !LAWS[NEW_DELEG_LAW]) LAWS[NEW_DELEG_LAW] = { id: NEW_DELEG_LAW, name: "하위 법령(정할 곳 확인 필요)", own: false, source: "law", authority: "개정안" };
+      let leaf = bySide.get(`${side}|${ref}`);
+      if (!leaf) {
+        const law = ref.startsWith("l:") ? +ref.slice(2) : t!.law;
+        const name = ref === `l:${NEW_DELEG_LAW}` ? "새 위임 문구" : artName(ref) || (t && c.target.startsWith(t.name) ? c.target.slice(t.name.length).trim() : "") || "법령 전체";
+        leaf = node(`${side}|${ref}`, `${name} · ${c.type}`, "leaf", { ref, rel: 1, sort: (t?.key ?? "") || "}", kind: "", cls: "leaf", ecls: "leafedge", ew: 3 });
+        items[side].push({ law, leaf });
+        bySide.set(`${side}|${ref}`, leaf);
+      }
+      if (!leaf.am) { leaf.am = c.kind; leaf.label = `${c.kind} · ${leaf.label}`; leaf.cls += " " + AM_CLS[c.kind]; leaf.ecls += " " + AM_CLS[c.kind]; }
+      marked.add(leaf);
+    });
+    Object.values(items).forEach((l) => l.forEach((it) => { if (!marked.has(it.leaf)) { it.leaf.cls += " am-dim"; it.leaf.ecls += " am-dim"; } }));
   }
 
   // keep이 있으면 접기·펼치기 전의 확대 배율과 누른 마디의 화면 위치를 유지한다
@@ -1006,7 +1074,13 @@ export function mount(root: HTMLElement, D: Graph): () => void {
   mq.addEventListener("change", restyle);
   render();
 
-  return () => {
+  // 개정안 겹쳐 보기를 켜고 끈다. 지금 그 조문을 보고 있으면 확대·위치를 유지한 채 다시 그린다
+  const setAmend = (ov: { id: string; changes: AmendMark[] } | null) => {
+    amendOv = ov;
+    if (current && (!ov || ov.id === current)) focus(current, cy && cy.$id("C").length ? snapshot("C") : undefined);
+    else drawList(search.value.trim());
+  };
+  const dispose = () => {
     eviObserver?.disconnect();
     window.removeEventListener("hashchange", render);
     document.removeEventListener("click", onDocClick);
@@ -1029,4 +1103,5 @@ export function mount(root: HTMLElement, D: Graph): () => void {
     document.removeEventListener("keydown", onOrgKey);
     if (cy) cy.destroy();
   };
+  return { dispose, setAmend };
 }

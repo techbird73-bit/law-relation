@@ -1,9 +1,17 @@
 "use client";
 // 관계도 화면(법령 체계, 또는 행정규칙·자치법규 문서 하나): API에서 데이터를 받아 마인드맵·조문 목록·상세 패널을 그린다
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Graph } from "@/lib/graph";
+import type { AmendResult } from "@/lib/amend";
+import type { FocusInfo, MountApi } from "@/lib/mindmap";
 import Loader from "../../Loader";
 import { track } from "../../Track";
+import AmendPanel from "./AmendPanel";
+import AmendChanges, { amendCounts } from "./AmendChanges";
+
+// 개정안 입력 칸을 놓는 자리(2026-12-02 사용자 "지금 시안으로 해보고 맘에 안들면 팝업으로 바꿀 수 있게"):
+// "inline"은 오른쪽 상세 칸 머리, "popup"은 관계도 위 오른쪽에 뜨는 창. 같은 AmendPanel을 쓰므로 이 값만 바꾸면 된다
+const AMEND_LAYOUT: "inline" | "popup" = "inline";
 
 // api를 주면 그 질의로 받는다(행정규칙·자치법규: doc=출처:문서ID). 연관법령카드(엑셀)는 법령 체계만 만든다
 export default function GraphView({ name, api, kindLabel }: { name: string; api?: string; kindLabel?: string }) {
@@ -13,6 +21,26 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
   // 연관법령카드는 만드는 데 15~30초 걸린다(11-22 운영 측정: 지방자치법 30초). 브라우저에 맡기면 그동안 아무 표시가 없어 직접 받아 저장한다
   const [card, setCard] = useState<"" | "busy" | string>("");
   const cardHref = `/api/card?name=${encodeURIComponent(name)}`;
+  // 개정안 분석: 관계도가 알려 주는 기준 조문(focus), 입력 칸 열림, 분석 결과, 겹쳐 보기 켬. 법령 체계 관계도에만 둔다(1단계)
+  const api_ = useRef<MountApi | null>(null);
+  const [focus, setFocus] = useState<FocusInfo | null>(null);
+  const [amendOpen, setAmendOpen] = useState(false);
+  const [amend, setAmend] = useState<{ id: string; r: AmendResult } | null>(null);
+  const [overlay, setOverlay] = useState(true);
+  const amendable = !api && !!focus;
+  const onFocus = useCallback((a: FocusInfo | null) => setFocus((p) => (p?.id === a?.id ? p : a)), []);
+  // 다른 조문으로 옮기면 개정안을 닫는다(개정안은 한 조문에만 걸림)
+  useEffect(() => { if (amendOpen && amend && focus?.id !== amend.id) { setAmendOpen(false); setAmend(null); } }, [focus, amend, amendOpen]);
+  useEffect(() => { if (!focus) { setAmendOpen(false); setAmend(null); } }, [focus]);
+  // 결과·겹쳐 보기 켬이 바뀌면 관계도에 알린다
+  useEffect(() => {
+    api_.current?.setAmend(amend && overlay ? { id: amend.id, changes: amend.r.changes } : null);
+  }, [amend, overlay]);
+  const onResult = useCallback((r: AmendResult | null) => {
+    setAmend((p) => (r && focus ? { id: focus.id, r } : p && !r ? null : p));
+    if (r) setOverlay(true);
+  }, [focus]);
+  const closeAmend = useCallback(() => { setAmendOpen(false); setAmend(null); }, []);
   const downloadCard = async (e: React.MouseEvent<HTMLAnchorElement>) => {
     // 새 탭·새 창으로 여는 클릭은 브라우저에 맡긴다
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -41,6 +69,7 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
 
   useEffect(() => {
     let dispose: (() => void) | undefined;
+    setFocus(null);
     let alive = true;
     setState("loading");
     (async () => {
@@ -58,13 +87,18 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
         const { mount } = await import("@/lib/mindmap");
         if (!alive || !root.current) return;
         setState("ok");
-        dispose = mount(root.current, body as Graph);
+        const m = mount(root.current, body as Graph, { onFocus });
+        api_.current = m;
+        dispose = () => { api_.current = null; m.dispose(); };
       } catch (e) {
         if (alive) setState(e instanceof Error ? e.message : String(e));
       }
     })();
     return () => { alive = false; dispose?.(); };
-  }, [query, name, api]);
+  }, [query, name, api, onFocus]);
+
+  const panel = amendOpen && focus ? <AmendPanel key={focus.id} focus={focus} onResult={onResult} onClose={closeAmend} /> : null;
+  const n = amend ? amendCounts(amend.r) : null;
 
   return (
     <div className="graph-page" ref={root}>
@@ -114,6 +148,12 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           <div className="graph-bar">
             <div className="graph-bar-left">
               <span className="crumb" id="crumb"></span>
+              {amend && n && <div className="amend-banner">
+                <b>개정안 {overlay ? "겹쳐 보기" : "(현행만 보는 중)"}</b>
+                {["생김", "사라짐", "점검"].map((k) => n[k] ? <span key={k} className={`am-badge am-${k === "생김" ? "add" : k === "사라짐" ? "del" : "chk"}`}>{k} {n[k]}</span> : null)}
+                {!amend.r.changes.length && <span>바뀐 관계 없음</span>}
+                <button type="button" className="btn" onClick={() => setOverlay((o) => !o)}>{overlay ? "현행만 보기" : "겹쳐 보기"}</button>
+              </div>}
               <div className="orgchips" id="orgchips" hidden></div>
             </div>
             <span className="graph-btns">
@@ -134,10 +174,17 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           <div id="cy"></div>
         </section>
         <section className="panel" aria-label="상세">
-          <h2>상세</h2>
+          <div className="detail-head">
+            <h2>상세</h2>
+            {amendable && !amendOpen && <button type="button" className="btn amend-open" onClick={() => setAmendOpen(true)}
+              title="이 조문을 고친 개정안을 넣으면 관계가 어떻게 바뀌는지 보여 줍니다">개정안 입력</button>}
+          </div>
+          {AMEND_LAYOUT === "inline" && panel && <div className="amend-slot">{panel}</div>}
           <div id="detail"></div>
         </section>
       </main>
+      {AMEND_LAYOUT === "popup" && panel && <div className="amend-pop" role="dialog" aria-label="개정안 입력">{panel}</div>}
+      {amend && <AmendChanges result={amend.r} name={name} />}
       {state === "loading" && (
         <Loader label={`${name} 관계도를 엮고 있습니다`} sub="관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." />
       )}
