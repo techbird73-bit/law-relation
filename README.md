@@ -46,7 +46,7 @@
 ## 구조
 
 ```
-법제처 Open API ──▶ GitHub Actions (Python, 매일 02:23)
+법제처 Open API ──▶ GitHub Actions (Python, 매일 06:00)
                      수집 → 조문 구조화 → 규칙 관계 분석 → 큰 관계도 미리 만들기
                      AI 판정(Claude): 개념차용은 매일 새 판만, 유사제도는 일괄 판정
                      (결과는 지문값 열쇠로 저장해 재사용)
