@@ -55,10 +55,12 @@ async function attachAt(changes: Change[], rels: RelRow[]): Promise<AmendChange[
   const byDst = changes.filter((c) => c.rel_id == null && c.dst);
   const byName = changes.filter((c) => c.rel_id == null && !c.dst && c.dst_law);
   const hits = byDst.length || byName.length ? await q<LawHit & { want: string }>(
-    "select w.want, l.id::float8 lid, l.source, l.mst, l.name, l.authority, a.id::float8 aid, a.article_key key " +
-    "from unnest($1::text[], $2::text[], $3::text[], $4::text[]) w(want, src, mst, k) " +
-    "join laws l on l.status = '현행' and (case when w.src = '' then l.name = w.mst and l.source = 'law' else l.source = w.src and l.mst = w.mst end) " +
-    "left join articles a on a.law_id = l.id and a.article_key = w.k and not a.is_addendum",
+    // 번호로 찾기와 이름으로 찾기를 두 갈래로 나눠야 색인을 쓴다(한 줄 case 조건은 법령 표를 훑어 조문 삭제 때 24초 걸렸다)
+    "with w as (select * from unnest($1::text[], $2::text[], $3::text[], $4::text[]) w(want, src, mst, k)), " +
+    "m as (select w.want, w.k, l.id, l.source, l.mst, l.name, l.authority from w join laws l on l.status = '현행' and l.source = w.src and l.mst = w.mst where w.src <> '' " +
+    "union all select w.want, w.k, l.id, l.source, l.mst, l.name, l.authority from w join laws l on l.status = '현행' and l.source = 'law' and l.name = w.mst where w.src = '') " +
+    "select m.want, m.id::float8 lid, m.source, m.mst, m.name, m.authority, a.id::float8 aid, a.article_key key " +
+    "from m left join articles a on a.law_id = m.id and a.article_key = m.k and not a.is_addendum",
     [[...byDst.map((_, i) => `d${i}`), ...byName.map((_, i) => `n${i}`)],
       [...byDst.map((c) => c.dst![0]), ...byName.map(() => "")],
       [...byDst.map((c) => c.dst![1]), ...byName.map((c) => c.dst_law!)],
