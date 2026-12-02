@@ -339,7 +339,8 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .orgs .org { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .orgs .org[aria-pressed="true"] { font-weight: 700; text-decoration: none; }
 @media (max-width: 900px) {
-  .graph-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px 60vh auto; }
+  .graph-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px 60vh auto; flex: none; }
+  .graph-main > .panel:last-child { min-height: 60vh; } /* 상세 칸이 0에 가깝게 눌리던 것(12-02 확인) */
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 

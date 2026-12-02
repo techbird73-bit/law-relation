@@ -57,6 +57,12 @@ export default function AmendPanel({ focus, onResult, onClose }: Props) {
   }, [draft, orig]);
 
   const pieces = useMemo(() => (orig && mode === "diff" ? textDiff(orig.text, draft) : []), [orig, draft, mode]);
+  // 바뀐 곳 보기를 열면 처음 바뀐 곳이 상자 가운데 오게 한다(긴 조문에서 바뀐 곳이 아래에 숨지 않게)
+  const diffBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = diffBox.current, hit = box?.querySelector<HTMLElement>("del, ins");
+    if (box && hit) box.scrollTop = Math.max(0, hit.offsetTop - box.offsetTop - box.clientHeight / 3);
+  }, [pieces]);
   const changed = !!orig && draft !== orig.text;
   const MODES: [Mode, string][] = [["now", "현행"], ["edit", "개정안 고치기"], ["diff", "바뀐 곳 보기"]];
 
@@ -75,7 +81,7 @@ export default function AmendPanel({ focus, onResult, onClose }: Props) {
         {mode === "now" && <div className="amend-text">{orig.text}</div>}
         {mode === "edit" && <textarea className="amend-input" value={draft} onChange={(e) => setDraft(e.target.value)}
           spellCheck={false} aria-label="개정안 본문" rows={14} />}
-        {mode === "diff" && <div className="amend-text" aria-label="바뀐 곳">
+        {mode === "diff" && <div className="amend-text" aria-label="바뀐 곳" ref={diffBox}>
           {pieces.map((p, i) => (p.op === "=" ? <span key={i}>{p.s}</span> : p.op === "-" ? <del key={i}>{p.s}</del> : <ins key={i}>{p.s}</ins>))}
           {!changed && <p className="amend-hint">아직 바꾼 곳이 없습니다. &apos;개정안 고치기&apos;에서 본문을 고쳐 보세요.</p>}
         </div>}

@@ -544,7 +544,12 @@ export function mount(root: HTMLElement, D: Graph, opts: { onFocus?: (a: FocusIn
         items[side].push({ law, leaf });
         bySide.set(`${side}|${ref}`, leaf);
       }
-      if (!leaf.am) { leaf.am = c.kind; leaf.label = `${c.kind} · ${leaf.label}`; leaf.cls += " " + AM_CLS[c.kind]; leaf.ecls += " " + AM_CLS[c.kind]; }
+      if (!leaf.am) { leaf.am = c.kind; leaf.base0 = leaf.label; leaf.label = `${c.kind} · ${leaf.label}`; leaf.cls += " " + AM_CLS[c.kind]; leaf.ecls += " " + AM_CLS[c.kind]; }
+      else if (leaf.am !== c.kind && leaf.am !== "바뀜") {
+        // 같은 상대에 사라짐과 생김이 함께 오면(가리키는 항·호만 바뀐 인용 등) '바뀜'으로 묶어 점검 색을 쓴다
+        leaf.am = "바뀜"; leaf.label = `바뀜 · ${leaf.base0}`;
+        leaf.cls = leaf.cls.replace(/ am-(add|del|chk|maybe)/g, "") + " am-chk"; leaf.ecls = leaf.ecls.replace(/ am-(add|del|chk|maybe)/g, "") + " am-chk";
+      }
       marked.add(leaf);
     });
     Object.values(items).forEach((l) => l.forEach((it) => { if (!marked.has(it.leaf)) { it.leaf.cls += " am-dim"; it.leaf.ecls += " am-dim"; } }));

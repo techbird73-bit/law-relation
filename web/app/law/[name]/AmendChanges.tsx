@@ -20,7 +20,11 @@ export function amendCounts(r: AmendResult) {
 export default function AmendChanges({ result, name }: { result: AmendResult; name: string }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState("");
-  const sorted = [...result.changes].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  const SRC = ["law", "admrul", "ordin"];
+  const srcNo = (c: AmendChange) => { const i = SRC.indexOf(c.at?.source ?? ""); return i < 0 ? SRC.length : i; };
+  // 결과 종류 → 출처(법령·행정규칙·자치법규) → 법령 이름 순. 같은 법령은 원래 순서(조문 순)를 지킨다
+  const sorted = [...result.changes].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || srcNo(a) - srcNo(b) ||
+    lawOf(a).localeCompare(lawOf(b), "ko"));
   // 점검(들어옴)은 법령별로 모아 GROUP_MIN개 이상이면 접는다
   const lines: Line[] = [];
   const groups = new Map<string, AmendChange[]>();

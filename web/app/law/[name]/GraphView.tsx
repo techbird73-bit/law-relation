@@ -29,8 +29,8 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
   const [overlay, setOverlay] = useState(true);
   const amendable = !api && !!focus;
   const onFocus = useCallback((a: FocusInfo | null) => setFocus((p) => (p?.id === a?.id ? p : a)), []);
-  // 다른 조문으로 옮기면 개정안을 닫는다(개정안은 한 조문에만 걸림)
-  useEffect(() => { if (amendOpen && amend && focus?.id !== amend.id) { setAmendOpen(false); setAmend(null); } }, [focus, amend, amendOpen]);
+  // 다른 조문으로 옮기면 입력 칸은 열어 둔 채 그 조문 본문으로 새로 채우고(AmendPanel key), 앞 조문의 분석 결과는 지운다
+  useEffect(() => { if (amend && focus?.id !== amend.id) setAmend(null); }, [focus, amend]);
   useEffect(() => { if (!focus) { setAmendOpen(false); setAmend(null); } }, [focus]);
   // 결과·겹쳐 보기 켬이 바뀌면 관계도에 알린다
   useEffect(() => {
