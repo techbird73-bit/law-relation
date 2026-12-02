@@ -14,6 +14,7 @@ export type Change = {
   dir: "나감" | "들어옴";
   target: string;            // 상대 표시(법령 이름 제N조 등)
   dst?: [string, string] | null; dst_key?: string | null;
+  dst_law?: string;          // 개념차용 후보: 정하는 법령 이름(문서 목록 열쇠가 없어 이름으로 찾음)
   reason: string;
   rel_id?: number;           // 기존 관계 행 번호(사라짐·점검)
   rk?: string;               // 규칙 인용의 비교 열쇠(같은 관계 묶기·검증용)
@@ -137,6 +138,7 @@ export function amendDiff(inp: AmendInput): { changes: Change[]; stats: Record<s
       const e = inp.terms.byKey.get(k);
       if (!e || e.dst.base === self || newS.includes("「" + e.dst.base) || cited.has(e.dst.base)) continue;
       changes.push({ kind: "후보", type: "개념차용", dir: "나감", target: `${e.dst.law}${joLabel(e.dst.jo, e.dst.br)}${e.dst.title ? `(${e.dst.title})` : ""}`,
+        dst_law: e.dst.law, dst_key: e.dst.key,
         reason: `새로 나온 용어 "${e.t}" — 다른 조문에서 ${Math.round(e.rate * 100)}%가 이 법률의 개념으로 씀(사전 맞추기라 확인 필요)` });
     }
   }

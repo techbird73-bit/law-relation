@@ -38,11 +38,43 @@ async function fillKeys(cat: Catalog, need: string[]) {
 }
 
 type RelRow = { id: number; type: string; src_part: string | null; dst_part: string | null; dst_text: string | null; evidence: string | null;
-  o_source: string; o_law: string; o_key: string | null; o_jo: number | null; o_br: number | null; o_title: string | null };
+  o_source: string; o_law: string; o_key: string | null; o_jo: number | null; o_br: number | null; o_title: string | null;
+  o_aid: number; o_lid: number; o_auth: string | null };
 const asRel = (r: RelRow): DbRel => ({ id: r.id, type: r.type, src_part: r.src_part, dst_part: r.dst_part, dst_text: r.dst_text, evidence: r.evidence,
   other: { source: r.o_source, law: r.o_law, key: r.o_key, jo: r.o_jo, br: r.o_br, title: r.o_title } });
 
-export type AmendResult = { article: { id: number; law: string; key: string; title: string | null }; changes: Change[]; stats: Record<string, number> };
+// 상대 조문 위치: 화면이 관계도 마디(같은 체계면 a:법령:열쇠, 아니면 o:조문id, 조문이 없으면 l:법령)와 맞추고, 관계도에 없는 법령은 이름·소관으로 새 가지를 단다
+export type At = { law: number; article: number | null; key: string | null; name: string; authority: string; source: string };
+export type AmendChange = Change & { at?: At };
+export type AmendResult = { article: { id: number; law: string; key: string; title: string | null }; changes: AmendChange[]; stats: Record<string, number> };
+
+type LawHit = { lid: number; source: string; mst: string; name: string; authority: string | null; aid: number | null; key: string | null };
+// 변화 항목에 상대 조문 위치를 붙인다. 기존 관계(rel_id)는 이미 읽은 행에서, 새 인용은 (출처, MST, 조문 열쇠)로, 개념차용 후보는 법령 이름으로 찾는다
+async function attachAt(changes: Change[], rels: RelRow[]): Promise<AmendChange[]> {
+  const byRel = new Map(rels.map((r) => [r.id, r]));
+  const byDst = changes.filter((c) => c.rel_id == null && c.dst);
+  const byName = changes.filter((c) => c.rel_id == null && !c.dst && c.dst_law);
+  const hits = byDst.length || byName.length ? await q<LawHit & { want: string }>(
+    "select w.want, l.id::float8 lid, l.source, l.mst, l.name, l.authority, a.id::float8 aid, a.article_key key " +
+    "from unnest($1::text[], $2::text[], $3::text[], $4::text[]) w(want, src, mst, k) " +
+    "join laws l on l.status = '현행' and (case when w.src = '' then l.name = w.mst and l.source = 'law' else l.source = w.src and l.mst = w.mst end) " +
+    "left join articles a on a.law_id = l.id and a.article_key = w.k and not a.is_addendum",
+    [[...byDst.map((_, i) => `d${i}`), ...byName.map((_, i) => `n${i}`)],
+      [...byDst.map((c) => c.dst![0]), ...byName.map(() => "")],
+      [...byDst.map((c) => c.dst![1]), ...byName.map((c) => c.dst_law!)],
+      [...byDst.map((c) => c.dst_key ?? ""), ...byName.map((c) => c.dst_key ?? "")]]) : [];
+  const found = new Map(hits.map((h) => [h.want, h]));
+  const fromHit = (h?: LawHit): At | undefined => (h ? { law: h.lid, article: h.aid, key: h.key, name: h.name, authority: h.authority ?? "", source: h.source } : undefined);
+  return changes.map((c) => {
+    if (c.rel_id != null) {
+      const r = byRel.get(c.rel_id);
+      return r ? { ...c, at: { law: r.o_lid, article: r.o_aid, key: r.o_key, name: r.o_law, authority: r.o_auth ?? "", source: r.o_source } } : c;
+    }
+    const i = byDst.indexOf(c), j = byName.indexOf(c);
+    const at = fromHit(found.get(i >= 0 ? `d${i}` : `n${j}`));
+    return at ? { ...c, at } : c;
+  });
+}
 
 // 기준 조문(articles.id)과 개정안 본문으로 분석한다. 현행 문서의 조문이 아니면 null
 export async function analyzeAmendment(articleId: number, text: string): Promise<AmendResult | null> {
@@ -52,7 +84,7 @@ export async function analyzeAmendment(articleId: number, text: string): Promise
   if (!base) return null;
   const rel = (side: "src" | "dst", other: "src" | "dst", types: string[]) =>
     q<RelRow>(`select r.id, r.type, r.src_part, r.dst_part, r.dst_text, r.evidence, ol.source o_source, ol.name o_law, oa.article_key o_key, ` +
-      `oa.jo_no o_jo, oa.jo_branch o_br, oa.title o_title from relations r join articles oa on oa.id = r.${other}_article_id ` +
+      `oa.jo_no o_jo, oa.jo_branch o_br, oa.title o_title, oa.id::float8 o_aid, ol.id::float8 o_lid, ol.authority o_auth from relations r join articles oa on oa.id = r.${other}_article_id ` +
       `join laws ol on ol.id = oa.law_id where r.${side}_article_id = $1 and r.type = any($2)`, [articleId, types]);
   const [cat, arts, outDeleg, inCites, outConcept, inConcept] = await Promise.all([
     catalog(),
@@ -71,5 +103,6 @@ export async function analyzeAmendment(articleId: number, text: string): Promise
   amendDiff(input);
   if (cat.missing.size) await fillKeys(cat, [...cat.missing]);
   const { changes, stats } = amendDiff(input);
-  return { article: { id: articleId, law: base.name, key: base.key, title: base.title }, changes, stats };
+  const withAt = await attachAt(changes, [...outDeleg, ...inCites, ...outConcept, ...inConcept]);
+  return { article: { id: articleId, law: base.name, key: base.key, title: base.title }, changes: withAt, stats };
 }
