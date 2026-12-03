@@ -112,21 +112,20 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
 
   return (
     <div className="graph-page" ref={root}>
-      {/* 머리: 왼쪽은 법령 이름·건수 요약, 오른쪽은 큰 검색창과 그 아래 같은 크기 단추 둘(2026-12-03 사용자 요청: 한 줄에 다 있어 어지럽다) */}
+      {/* 머리: 2열·2줄 격자. 윗줄은 법령 이름 | 검색창, 아랫줄은 건수 요약 | 같은 크기 단추 둘(줄마다 가운데를 맞춤, 2026-12-03 사용자 요청) */}
       <header>
-        <div className="head-main">
-          <h1 id="title">{name} 관계도</h1>
+        <h1 id="title">{name} 관계도</h1>
+        <div className="head-sub">
           {/* summary는 mount()가 채운다. React가 다시 그려도 덮어쓰지 않게 상태 문구는 따로 둔다 */}
           <span className="sub" id="summary"></span>
           {kindLabel && <span className="tag doc-kind">{kindLabel}</span>}
           {card && card !== "busy" && <span className="sub" role="alert">{card}</span>}
           {state !== "ok" && state !== "loading" && state !== "empty" && <span className="sub" role="status">{state}</span>}
         </div>
-        <div className="head-side">
-          <form action="/" className="searchform mini" role="search">
-            <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
-            <button type="submit" className="btn">찾기</button>
-          </form>
+        <form action="/" className="searchform mini" role="search">
+          <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
+          <button type="submit" className="btn">찾기</button>
+        </form>
           {!api && <div className="head-btns">
             {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
             <a className="btn head-btn card-dl" href={cardHref} download onClick={downloadCard} aria-busy={card === "busy"}
@@ -153,7 +152,6 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
               <span className="tag">분석</span>
             </a>
           </div>}
-        </div>
       </header>
       {state === "empty" && (
         <section className="panel empty-doc" role="status">
