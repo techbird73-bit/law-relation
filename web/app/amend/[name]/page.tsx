@@ -22,5 +22,7 @@ export default async function AmendLawPage({ params, searchParams }: Props) {
     .sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
   if (!laws.length) notFound();
   const want = Number((await searchParams).law);
-  return <AmendLawView base={baseName(name)} laws={laws} initial={laws.some((l) => l.id === want) ? want : laws[0].id} />;
+  // ?law=가 없거나 체계 밖 번호면 주소 이름의 법령(시행령 주소면 시행령), 그것도 없으면 첫 법령
+  const initial = laws.find((l) => l.id === want) ?? laws.find((l) => l.name === name) ?? laws[0];
+  return <AmendLawView base={baseName(name)} laws={laws} initial={initial.id} />;
 }

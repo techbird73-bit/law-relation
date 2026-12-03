@@ -2,6 +2,8 @@
 // 서식 모양은 amendLawTemplate.ts가 만드는 모양과 짝이다. 한글이 다시 저장한 HWPX도 읽도록 표를 셀 주소(rowAddr·colAddr)로 읽는다
 import { HEAD, INFO, type FormData, type FormMeta, type FormRow } from "./amendLawForm.ts";
 
+// 깨졌거나 암호가 걸렸거나 형식이 다른 파일(라이브러리 오류는 영어라 그대로 보이지 않게 바꾼다)
+const BROKEN = (kind: string) => `${kind} 파일을 열 수 없습니다. 파일이 깨졌거나, 암호가 걸렸거나, 확장자만 바꾼 다른 형식일 수 있습니다. 서식을 다시 내려받아 작성해 주세요`;
 const clean = (s: string) => s.replace(/\r\n?/g, "\n").replace(/ /g, " ").trim();
 const same = (a: string, b: string) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
 
@@ -20,7 +22,7 @@ const isHead = (r: string[]) => HEAD.every((h, i) => same(r[i] ?? "", h));
 export async function readXlsx(buf: ArrayBuffer): Promise<FormData> {
   const { default: ExcelJS } = await import("exceljs");
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf);
+  try { await wb.xlsx.load(buf); } catch { throw new Error(BROKEN("엑셀")); }
   const text = (v: unknown) => clean(v == null ? "" : String(v));
   const pairs: [string, string][] = [];
   wb.getWorksheet("안내")?.eachRow((r) => pairs.push([text(r.getCell(1).text), text(r.getCell(2).text)]));
@@ -84,7 +86,8 @@ export function readHwpxSections(sections: string[]): FormData {
 }
 export async function readHwpx(buf: ArrayBuffer): Promise<FormData> {
   const { default: JSZip } = await import("jszip");
-  const zip = await JSZip.loadAsync(buf);
+  let zip: InstanceType<typeof JSZip>;
+  try { zip = await JSZip.loadAsync(buf); } catch { throw new Error(BROKEN("한글(HWPX)")); }
   const names = Object.keys(zip.files).filter((n) => /^Contents\/section\d+\.xml$/.test(n))
     .sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]));
   if (!names.length) throw new Error("HWPX 본문을 찾지 못했습니다. 한글에서 'HWPX'로 저장한 파일인지 확인해 주세요");

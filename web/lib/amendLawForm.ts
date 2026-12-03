@@ -11,7 +11,8 @@ export type FormData = { meta: Partial<FormMeta>; rows: FormRow[]; addenda: stri
 
 export const FORM_VERSION = "1";
 export const HEAD = ["현행 조문번호", "개정 조문번호", "제목", "본문"] as const;
-export const LIMITS = { rows: 3000, body: 20000, total: 2_000_000 };
+// 조문 하나 상한은 실제 조문이 들어가게 넉넉히 둔다(조세특례제한법 시행규칙 제61조가 2만 자를 넘는다, 2026-12-03 점검)
+export const LIMITS = { rows: 3000, body: 200_000, total: 5_000_000 };
 // 서식 안내 문구와 정보 칸 이름(읽을 때 이 이름으로 찾는다). 엑셀·HWPX 서식이 같이 쓴다
 export const GUIDE = [
   "현행 조문번호 칸은 고치지 마세요. 조문 번호가 바뀌면 '개정 조문번호' 칸만 고칩니다.",
@@ -23,29 +24,44 @@ export const GUIDE = [
 ];
 export const INFO = { name: "법령명", law: "법령 번호(고치지 마세요)", mst: "현행 판(고치지 마세요)", made: "서식 만든 날", ver: "서식 판" } as const;
 
-// "제5조의2" ↔ "000502"(DB 조문 열쇠). 띄어쓰기는 무시한다
+// "제5조의2" ↔ "000502"(DB 조문 열쇠). 띄어쓰기와 뒤에 붙인 제목 괄호는 무시한다.
+// 조문 번호 없이 한 문단뿐인 규정(관할구역 변경 규정 등)은 열쇠가 "000000"이라 '본문'으로 쓴다
 const LABEL = /^제(\d{1,4})조(?:의(\d{1,2}))?$/;
+export const NO_NUMBER = "본문";
 export function keyOf(label: string): string | null {
-  const m = label.replace(/\s+/g, "").match(LABEL);
-  if (!m) return null;
+  const t = label.replace(/\s+/g, "").replace(/[(\[].*$/, "");
+  if (t === NO_NUMBER) return "000000";
+  const m = t.match(LABEL);
+  if (!m || Number(m[1]) === 0) return null;
   return String(Number(m[1])).padStart(4, "0") + String(Number(m[2] ?? 0)).padStart(2, "0");
 }
 export function labelOf(key: string): string {
   const jo = Number(key.slice(0, 4)), br = Number(key.slice(4));
-  return `제${jo}조` + (br ? `의${br}` : "");
+  return jo ? `제${jo}조` + (br ? `의${br}` : "") : NO_NUMBER;
 }
 
-// 본문 머리("제5조의2(기관별 계획의 수립)")를 뗀다. 서식은 번호·제목·본문을 따로 쓰므로 번호가 바뀌어도 본문을 고칠 필요가 없다
+// 본문 머리("제5조의2(기관별 계획의 수립)")를 뗀다. 서식은 번호·제목·본문을 따로 쓰므로 번호가 바뀌어도 본문을 고칠 필요가 없다.
+// 제목은 DB 제목 칸이 아니라 본문 머리 괄호에서 읽는다(2026-12-03 실제 법령 809개 점검: DB 제목은 'ㆍ'를 '·'로, 한자를 한글로 바꿔 둔 것이 있고,
+// 괄호 제목이 없는 옛 조문에 본문 앞부분이 제목으로 잘못 들어간 것도 있다). 대괄호 제목(민법 제50조 [분사무소 설치의 등기])도 읽고, 괄호 안 괄호는 짝을 맞춰 센다.
+// DB 제목이 없는 조문은 머리 뒤 괄호를 제목으로 보지 않는다(괄호로 시작하는 본문일 수 있다)
 const HEAD_RE = /^\s*제\s*\d+\s*조(?:\s*의\s*\d+)?\s*/;
-export function stripHead(content: string, title: string): string {
+export function splitHead(content: string, dbTitle: string | null): { title: string; body: string } {
   const rest = content.replace(HEAD_RE, "");
-  if (title && rest.startsWith(`(${title})`)) return rest.slice(title.length + 2).replace(/^[ \t]*\n?/, "").trim();
-  return rest.replace(/^\([^()\n]*\)/, "").replace(/^[ \t]*\n?/, "").trim();
+  const open = rest[0], close = open === "(" ? ")" : open === "[" ? "]" : "";
+  if (dbTitle && close) {
+    let depth = 0;
+    for (let i = 0; i < rest.length && rest[i] !== "\n"; i++) {
+      if (rest[i] === open) depth++;
+      else if (rest[i] === close && --depth === 0) return { title: rest.slice(1, i).trim(), body: rest.slice(i + 1).replace(/^[ \t]*\n?/, "").trim() };
+    }
+  }
+  return { title: "", body: rest.trim() };
 }
-// 서식의 번호·제목·본문을 법령 본문 모양으로 붙인다(관계 분석이 읽는 모양)
+// 서식의 번호·제목·본문을 법령 본문 모양으로 붙인다(관계 분석이 읽는 모양). 번호 없는 규정은 본문만
 export function joinHead(label: string, title: string, body: string): string {
+  if (label === NO_NUMBER) return body;
   const head = label + (title ? `(${title})` : "");
-  return /^[①-⑳]/.test(body) ? `${head}\n${body}` : `${head} ${body}`;
+  return !body ? head : /^[①-⑳]/.test(body) ? `${head}\n${body}` : `${head} ${body}`;
 }
 
 // 견줄 때는 개정 이력 표시(<개정 2013.3.23>, [본조신설 2010.2.4])와 공백 차이를 무시한다
@@ -91,7 +107,6 @@ export function checkForm(form: FormData, law: FormMeta, current: CurArticle[]):
   let lastNeu = "";
   for (const r of rows) {
     const at = (msg: string) => errors.push({ line: r.line, msg });
-    if (r.body.length > LIMITS.body) { at(`본문이 ${LIMITS.body.toLocaleString()}자를 넘습니다`); continue; }
     let cur: CurArticle | undefined;
     if (r.cur.trim()) {
       const k = keyOf(r.cur);
@@ -100,6 +115,7 @@ export function checkForm(form: FormData, law: FormMeta, current: CurArticle[]):
       if (usedCur.has(cur.key)) { at(`현행 ${cur.label}이(가) ${usedCur.get(cur.key)}번째 줄에도 있습니다`); continue; }
       usedCur.set(cur.key, r.line);
     }
+    if (r.body.length > LIMITS.body) { at(`본문이 ${LIMITS.body.toLocaleString()}자를 넘습니다`); continue; }
     const del = isDeletedBody(r.body) || (!!cur && !r.neu.trim() && !r.body.trim());
     if (del) {
       if (!cur) { at("현행 조문번호가 없는 줄을 '삭제'로 쓸 수 없습니다. 줄을 지워 주세요"); continue; }
@@ -111,7 +127,8 @@ export function checkForm(form: FormData, law: FormMeta, current: CurArticle[]):
     if (!nk) { at(`개정 조문번호 '${r.neu.trim()}'를 읽을 수 없습니다(예: 제5조, 제5조의2)`); continue; }
     if (usedNeu.has(nk)) { at(`개정 ${labelOf(nk)}이(가) ${usedNeu.get(nk)}번째 줄에도 있습니다`); continue; }
     usedNeu.set(nk, r.line);
-    if (!r.body.trim()) { at(`${labelOf(nk)} 본문이 비어 있습니다. 없앨 조문이면 본문에 '삭제'라고 써 주세요`); continue; }
+    // 현행 원문부터 번호만 있고 본문이 빈 조문이 있다(군사법원법 제307조의2 등). 그대로 두었으면 비어 있어도 받는다
+    if (!r.body.trim() && !(cur && !cur.body.trim())) { at(`${labelOf(nk)} 본문이 비어 있습니다. 없앨 조문이면 본문에 '삭제'라고 써 주세요`); continue; }
     if (lastNeu && nk < lastNeu) warnings.push({ line: r.line, msg: `${labelOf(nk)}이(가) 앞줄 ${labelOf(lastNeu)}보다 번호가 작습니다. 순서를 확인해 주세요` });
     lastNeu = nk;
     const neu = { key: nk, label: labelOf(nk), title: r.title.trim(), body: r.body.trim() };

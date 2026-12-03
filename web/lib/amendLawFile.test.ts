@@ -1,7 +1,7 @@
 // 법령 전체 개정안 서식: 조문 번호·머리 떼기, 서식 만들기→읽기 왕복(엑셀·HWPX), 올린 행 검사·분류를 검사한다
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkForm, joinHead, keyOf, labelOf, stripHead, type CurArticle, type FormData, type FormMeta } from "./amendLawForm.ts";
+import { checkForm, joinHead, keyOf, labelOf, splitHead, type CurArticle, type FormData, type FormMeta } from "./amendLawForm.ts";
 import { buildHwpx, buildXlsx } from "./amendLawTemplate.ts";
 import { readHwpx, readHwpxSections, readXlsx } from "./amendLawFile.ts";
 
@@ -12,6 +12,7 @@ const CUR: CurArticle[] = [
   { key: "000502", label: "제5조의2", title: "기관별 계획", body: "① 행정기관등의 장은 5년마다 계획을 세운다.\n② 계획에는 재원 확보 방안을 넣는다. & <특수>", deleted: false },
   { key: "000700", label: "제7조", title: "", body: "삭제 <2014.1.28>", deleted: true },
   { key: "000800", label: "제8조", title: "보안", body: "행정기관등은 정보를 안전하게 지켜야 한다.", deleted: false },
+  { key: "000900", label: "제9조", title: "", body: "", deleted: false }, // 원문부터 번호만 있는 조문
 ];
 const ab = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
@@ -19,15 +20,28 @@ test("조문 번호와 열쇠를 오간다", () => {
   assert.equal(keyOf("제5조의2"), "000502");
   assert.equal(keyOf(" 제 12 조 "), "001200");
   assert.equal(keyOf("5조"), null);
+  assert.equal(keyOf("제0조"), null);
+  assert.equal(keyOf("제5조(목적)"), "000500");
+  assert.equal(keyOf("본문"), "000000");
+  assert.equal(labelOf("000000"), "본문");
   assert.equal(labelOf("010003"), "제100조의3");
 });
 
-test("본문 머리를 떼고 붙인다", () => {
-  assert.equal(stripHead("제1조(목적) 이 법은 목적을 정한다.", "목적"), "이 법은 목적을 정한다.");
-  assert.equal(stripHead("제5조의2(기관별 계획)\n① 세운다.\n② 넣는다.", "기관별 계획"), "① 세운다.\n② 넣는다.");
-  assert.equal(stripHead("제7조 삭제 <2014.1.28>", ""), "삭제 <2014.1.28>");
+test("본문 머리를 떼고 붙인다(제목은 본문 괄호에서, 괄호 안 괄호도)", () => {
+  assert.deepEqual(splitHead("제1조(목적) 이 법은 목적을 정한다.", "목적"), { title: "목적", body: "이 법은 목적을 정한다." });
+  assert.deepEqual(splitHead("제5조의2(기관별 계획)\n① 세운다.\n② 넣는다.", "기관별 계획"), { title: "기관별 계획", body: "① 세운다.\n② 넣는다." });
+  assert.deepEqual(splitHead("제12조(구성ㆍ운영)\n① 둔다.", "구성·운영"), { title: "구성ㆍ운영", body: "① 둔다." });
+  assert.deepEqual(splitHead("제1조 (목적) 정한다.", "목적"), { title: "목적", body: "정한다." });
+  assert.deepEqual(splitHead("제2조(정의(定義)) 뜻은 다음과 같다.", "정의"), { title: "정의(定義)", body: "뜻은 다음과 같다." });
+  assert.deepEqual(splitHead("제7조 삭제 <2014.1.28>", null), { title: "", body: "삭제 <2014.1.28>" });
+  assert.deepEqual(splitHead("제9조 (이 조는 생략)", null), { title: "", body: "(이 조는 생략)" });
+  assert.deepEqual(splitHead("제307조의2", null), { title: "", body: "" });
   assert.equal(joinHead("제3조", "책무", "① 다한다."), "제3조(책무)\n① 다한다.");
   assert.equal(joinHead("제1조", "목적", "이 법은"), "제1조(목적) 이 법은");
+  assert.equal(joinHead("제307조의2", "", ""), "제307조의2");
+  assert.deepEqual(splitHead("제50조[분사무소(分事務所) 설치의 등기]법인이 등기한다.", "분사무소 설치의 등기"), { title: "분사무소(分事務所) 설치의 등기", body: "법인이 등기한다." });
+  assert.deepEqual(splitHead("제1조 서울특별시와 도에 소재하는 재산은(이하 재산이라 한다) 관재청장의 소관에 속한다.", "울특별시와 도에"), { title: "", body: "서울특별시와 도에 소재하는 재산은(이하 재산이라 한다) 관재청장의 소관에 속한다." });
+  assert.equal(joinHead("본문", "", "관할구역에 편입한다."), "관할구역에 편입한다.");
 });
 
 for (const [fmt, build, read] of [["엑셀", buildXlsx, readXlsx], ["HWPX", buildHwpx, readHwpx]] as const) {
@@ -39,7 +53,7 @@ for (const [fmt, build, read] of [["엑셀", buildXlsx, readXlsx], ["HWPX", buil
     const c = checkForm(form, META, CUR);
     assert.deepEqual(c.errors, []);
     assert.deepEqual(c.warnings, []);
-    assert.deepEqual(c.counts, { 변경: 0, "이동·변경": 0, 이동: 0, 신설: 0, 삭제: 0, 유지: 4 });
+    assert.deepEqual(c.counts, { 변경: 0, "이동·변경": 0, 이동: 0, 신설: 0, 삭제: 0, 유지: 5 });
   });
 }
 
@@ -58,13 +72,13 @@ test("이동·변경·신설·삭제를 가린다", () => {
   const f = base();
   f.rows[1].body = f.rows[1].body.replace(" <개정 2013.3.23>", ""); // 이력 표시만 지움 → 유지
   f.rows[2].neu = "제6조"; // 번호만 바꿈 → 이동
-  f.rows[4].neu = "제9조"; f.rows[4].body = "행정기관등은 정보를 철저히 지켜야 한다."; // 이동·변경
+  f.rows[4].neu = "제11조"; f.rows[4].body = "행정기관등은 정보를 철저히 지켜야 한다."; // 이동·변경
   f.rows[0].body = "이 법은 전자정부의 기본원칙을 정한다."; // 변경
   f.rows.push({ line: 7, cur: "", neu: "제10조", title: "신설", body: "새 조문." });
   f.rows.splice(3, 1); // 현행도 삭제였던 제7조 줄을 지움 → 셀 것 없음
   const c = checkForm(f, META, CUR);
   assert.deepEqual(c.errors, []);
-  assert.deepEqual(c.counts, { 변경: 1, "이동·변경": 1, 이동: 1, 신설: 1, 삭제: 0, 유지: 1 });
+  assert.deepEqual(c.counts, { 변경: 1, "이동·변경": 1, 이동: 1, 신설: 1, 삭제: 0, 유지: 2 });
   f.rows[0].body = "삭제";
   assert.equal(checkForm(f, META, CUR).counts.삭제, 1);
 });
