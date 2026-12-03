@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { AmendChange, AmendResult } from "@/lib/amend";
 import type { AiResult } from "@/lib/amendAi";
 import Loader from "../../Loader";
+import { useSlow } from "../../useSlow";
 
 // AI 판정 결과 중 화면이 쓰는 것(changes는 규칙 결과 + AI 개념차용, picks.index는 changes 안 번호)
 export type AiView = Pick<AiResult, "changes" | "summary" | "cost" | "dropped"> & { cached?: boolean };
@@ -30,6 +31,7 @@ export default function AmendChanges({ result, name, text, ai, aiOn, onAi }: Pro
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState("");
   const [aiBusy, setAiBusy] = useState("");
+  const slowXlsx = useSlow(busy === "만드는 중…"); // 엑셀이 0.8초를 넘기면 가운데 알림
   // AI 판정: 누를 때만 부른다. 같은 본문으로 부르고, 결과는 부모가 관계도·목록에 합친다
   const runAi = async () => {
     setAiBusy(AI_BUSY);
@@ -117,6 +119,7 @@ export default function AmendChanges({ result, name, text, ai, aiOn, onAi }: Pro
         {result.changes.length > 0 && <button type="button" className="btn xl-btn" onClick={download} aria-busy={busy === "만드는 중…"}>변화 목록 내려받기 XLSX</button>}
       </div>
       {aiOn && !ai && aiBusy && aiBusy !== AI_BUSY && <p className="amend-hint">{aiBusy}</p>}
+      {slowXlsx && <Loader mark="compare" label="변화 목록 엑셀을 만들고 있습니다" sub="다 만들면 바로 내려받습니다." />}
       {aiBusy === AI_BUSY && <Loader mark="compare" label="AI가 판정하고 있습니다" sub="새로 생기는 개념차용을 판정하고 함께 고칠 조문을 요약합니다. 10초 안팎 걸립니다." />}
       {ai && <div className="ai-summary">
         <p><span className="am-badge am-ai">AI 요약</span>{ai.summary.text}</p>

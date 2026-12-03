@@ -5,6 +5,8 @@ import Link from "next/link";
 import { checkForm, joinHead, KINDS, type Checked, type CurArticle, type FormMeta, type Item, type Kind } from "@/lib/amendLawForm";
 import { readForm } from "@/lib/amendLawFile";
 import { textDiff } from "@/lib/textDiff";
+import Loader from "@/app/Loader";
+import { useSlow } from "@/app/useSlow";
 import { buildResultXlsx, FIXES, groupFixes, mineLabel, requestAnalysis, type Analysis, type FixGroup } from "@/lib/amendLawResult";
 import type { Fix, LawChange } from "@/lib/amendLawDiff";
 
@@ -15,6 +17,8 @@ const MAX_FILE = 30 * 1024 * 1024; // 서식 파일 크기 상한(민법 서식�
 const FIX_BADGE: Record<Fix, string> = { "번호 고침": "am-base", "근거 상실": "am-del", 점검: "am-chk" };
 const KIND_BADGE: Record<LawChange["kind"], string> = { 생김: "am-add", 사라짐: "am-del", 점검: "am-chk", 후보: "am-base" };
 type Tab = "대비" | "고칠" | "변화";
+const HEAVY_FILE = 300 * 1024, HEAVY_ROWS = 3000; // 이보다 크면 읽기·엑셀 만들기가 1초를 넘길 수 있어 알림을 바로 띄운다
+const paint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30))); // 알림이 그려질 때까지 한 번 쉰다
 const changed = (i: Item) => i.kind !== "유지";
 
 export default function AmendLawView({ base, laws, initial }: { base: string; laws: Law[]; initial: number }) {
@@ -28,6 +32,8 @@ export default function AmendLawView({ base, laws, initial }: { base: string; la
   const [tab, setTab] = useState<Tab>("대비");
   const [ana, setAna] = useState<{ busy: boolean; data?: Analysis; err?: string }>({ busy: false });
   const [xlsx, setXlsx] = useState("");
+  const [tpl, setTpl] = useState<{ fmt: "xlsx" | "hwpx" | ""; err: string }>({ fmt: "", err: "" });
+  const [heavy, setHeavy] = useState(false); // 브라우저 안 계산(파일 읽기·엑셀 만들기)이 클 때: 계산하는 동안 화면이 멈춰 0.8초 타이머가 돌지 못하므로 알림을 먼저 그리고 시작한다
   const law = laws.find((l) => l.id === lawId)!;
 
   // 법령을 바꾸면 현행 조문을 새로 받고, 앞 결과는 지운다(주소의 ?law=도 바꿔 새로고침해도 같은 법령)
@@ -42,18 +48,40 @@ export default function AmendLawView({ base, laws, initial }: { base: string; la
     return () => { alive = false; };
   }, [lawId]);
 
+  // 서식 내려받기: 서버가 만드는 동안 가운데 알림을 띄우려고 직접 받아 저장한다(연관법령카드 내려받기와 같은 방식). 새 탭으로 여는 클릭은 브라우저에 맡긴다
+  const getTemplate = async (e: React.MouseEvent<HTMLAnchorElement>, fmt: "xlsx" | "hwpx") => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    if (tpl.fmt) return;
+    setTpl({ fmt, err: "" });
+    try {
+      const res = await fetch(`/api/amend/template?law=${lawId}&fmt=${fmt}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `서식을 만들지 못했습니다(${res.status})`);
+      const file = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "") || `${law.name} 개정안 서식.${fmt}`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = file;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      setTpl({ fmt: "", err: "" });
+    } catch (err) {
+      setTpl({ fmt: "", err: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   const onFile = async (f: File | undefined) => {
     if (!f || !cur) return;
     setRes(null); setOpen(null); setShow("바뀐 것"); setTab("대비"); setXlsx("");
     if (f.size > MAX_FILE) { setFile({ name: f.name, status: "파일이 너무 큽니다(30MB까지)" }); return; }
     setFile({ name: f.name, status: "읽는 중…" });
+    if (f.size > HEAVY_FILE) { setHeavy(true); await paint(); }
     try {
       const form = await readForm(f.name, await f.arrayBuffer());
       setRes(checkForm(form, cur.meta, cur.arts));
       setFile({ name: f.name, status: "" });
     } catch (e) {
       setFile({ name: f.name, status: e instanceof Error ? e.message : String(e) });
-    }
+    } finally { setHeavy(false); }
   };
 
   const rows = useMemo(() => (res ? res.items.filter((i) => show === "전체" || (show === "바뀐 것" ? changed(i) : i.kind === show)) : []), [res, show]);
@@ -72,9 +100,20 @@ export default function AmendLawView({ base, laws, initial }: { base: string; la
   const groups = useMemo(() => (ana.data ? groupFixes(ana.data.changes, law.name) : []), [ana.data, law.name]);
   const nFix = groups.reduce((n, g) => n + g.items.length, 0);
 
+  // 0.8초를 넘기는 처리는 조문 개정안 분석과 같은 가운데 알림(두 쪽 견주기)을 띄운다
+  const reading = file?.status === "읽는 중…", making = xlsx === "만드는 중…";
+  const slow = useSlow(!cur && !curErr || !!tpl.fmt || reading || ana.busy || making) || heavy;
+  const loader = !slow ? null
+    : ana.busy ? { label: `「${law.name}」 개정안을 분석하고 있습니다`, sub: "현행과 견주어 인용·위임·특례·개념차용이 어떻게 바뀌는지, 다른 법령에서 함께 고칠 조문이 있는지 찾는 중입니다. 다른 법령에서 많이 인용하는 법령은 20초쯤 걸릴 수 있습니다." }
+    : reading ? { label: "올린 서식을 읽고 있습니다", sub: "조문 번호와 본문을 현행과 견주는 중입니다. 파일은 이 브라우저 안에서만 읽습니다." }
+    : making ? { label: "결과 엑셀을 만들고 있습니다", sub: "신구조문 대비·함께 고칠 조문·관계 변화 시트를 만드는 중입니다. 다 만들면 바로 내려받습니다." }
+    : tpl.fmt ? { label: `「${law.name}」 ${tpl.fmt === "xlsx" ? "엑셀" : "한글"} 서식을 만들고 있습니다`, sub: "현행 조문을 채운 서식을 만드는 중입니다. 다 만들면 바로 내려받습니다." }
+    : !cur && !curErr ? { label: `「${law.name}」 현행 조문을 불러오고 있습니다`, sub: "조문이 많은 법령은 몇 초 걸릴 수 있습니다." } : null;
+
   const saveXlsx = async () => {
     if (!res || !ana.data) return;
     setXlsx("만드는 중…");
+    if (ana.data.changes.length + res.items.length > HEAVY_ROWS) { setHeavy(true); await paint(); }
     try {
       const buf = await buildResultXlsx(law.name, res.items, ana.data);
       const a = document.createElement("a");
@@ -84,6 +123,7 @@ export default function AmendLawView({ base, laws, initial }: { base: string; la
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
       setXlsx("");
     } catch (e) { setXlsx(`엑셀을 만들지 못했습니다(${e instanceof Error ? e.message : String(e)})`); }
+    finally { setHeavy(false); }
   };
 
   return (
@@ -100,8 +140,9 @@ export default function AmendLawView({ base, laws, initial }: { base: string; la
           {laws.map((l) => <button key={l.id} type="button" role="tab" className="btn" aria-selected={l.id === lawId} onClick={() => setLawId(l.id)}>{l.name}</button>)}
         </div>}
         <div className="amend-acts">
-          <a className="btn" href={`/api/amend/template?law=${lawId}&fmt=xlsx`} download>엑셀 서식 <span className="fmt-tag">XLSX</span></a>
-          <a className="btn" href={`/api/amend/template?law=${lawId}&fmt=hwpx`} download>한글 서식 <span className="fmt-tag">HWPX</span></a>
+          <a className="btn" href={`/api/amend/template?law=${lawId}&fmt=xlsx`} download onClick={(e) => getTemplate(e, "xlsx")} aria-busy={tpl.fmt === "xlsx"}>엑셀 서식 <span className="fmt-tag">XLSX</span></a>
+          <a className="btn" href={`/api/amend/template?law=${lawId}&fmt=hwpx`} download onClick={(e) => getTemplate(e, "hwpx")} aria-busy={tpl.fmt === "hwpx"}>한글 서식 <span className="fmt-tag">HWPX</span></a>
+          {tpl.err && <span className="amend-status err" role="alert">{tpl.err}</span>}
           <span className="amend-hint">{cur ? `「${law.name}」 현행 조문 ${cur.arts.length.toLocaleString()}개가 채워져 있습니다. 바뀐 곳만 고치면 됩니다.` : curErr || "현행 조문을 불러오는 중…"}</span>
         </div>
         <details className="amend-guide"><summary>서식 쓰는 법</summary><ol>
@@ -161,6 +202,7 @@ export default function AmendLawView({ base, laws, initial }: { base: string; la
           {tab === "변화" && ana.data && <ChangeView changes={ana.data.changes} />}
         </>}
       </section>}
+      {loader && <Loader mark="compare" label={loader.label} sub={loader.sub} />}
     </main>
   );
 }

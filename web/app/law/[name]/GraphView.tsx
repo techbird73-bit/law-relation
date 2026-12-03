@@ -17,6 +17,15 @@ const AMEND_LAYOUT: "inline" | "popup" = "inline";
 export default function GraphView({ name, api, kindLabel }: { name: string; api?: string; kindLabel?: string }) {
   const query = api ?? `name=${encodeURIComponent(name)}`;
   const root = useRef<HTMLDivElement>(null);
+  // 관계도 PNG·PDF 저장(mindmap.ts가 lw-save 이벤트로 알림)은 늘 1초를 넘겨(2026-12-03 측정 PNG 0.8~1.3초·PDF 3~4.5초) 바로 가운데 알림을 띄운다
+  const [saving, setSaving] = useState<string | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const on = (e: Event) => setSaving((e as CustomEvent<string | null>).detail);
+    el.addEventListener("lw-save", on);
+    return () => el.removeEventListener("lw-save", on);
+  }, []);
   const [state, setState] = useState<"loading" | "ok" | string>("loading");
   // 연관법령카드는 만드는 데 15~30초 걸린다(11-22 운영 측정: 지방자치법 30초). 브라우저에 맡기면 그동안 아무 표시가 없어 직접 받아 저장한다
   const [card, setCard] = useState<"" | "busy" | string>("");
@@ -193,6 +202,7 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
       {state === "loading" && (
         <Loader label={`${name} 관계도를 엮고 있습니다`} sub="관계가 많은 법령은 처음 열 때 20초쯤 걸릴 수 있습니다." />
       )}
+      {saving && <Loader label={`${name} 관계도를 ${saving.toUpperCase()}로 만들고 있습니다`} sub="화면 밖 부분까지 통째로 그리는 중입니다. 관계가 많으면 몇 초 걸릴 수 있습니다." />}
       {card === "busy" && (
         <Loader label={`${name} 연관법령카드를 만들고 있습니다`} sub="조문이 많은 법령은 30초쯤 걸릴 수 있습니다. 다 만들면 바로 내려받습니다." />
       )}

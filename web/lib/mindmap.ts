@@ -1050,6 +1050,10 @@ export function mount(root: HTMLElement, D: Graph, opts: { onFocus?: (a: FocusIn
     const btn = saveLabel, label = btn.textContent;
     saveMenu.setAttribute("aria-busy", "true");
     btn.textContent = `${ext.toUpperCase()} 만드는 중…`;
+    // 화면(GraphView)이 가운데 알림을 띄우도록 알린다
+    root.dispatchEvent(new CustomEvent("lw-save", { detail: ext }));
+    // 저장 계산은 화면을 멈추게 하므로(PNG 1초·PDF 3~4초) 알림이 먼저 그려지도록 한 번 쉬었다 시작한다
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
     try {
       const a = current ? D.articles[current] : null;
       const view = a ? `${lawName(a.law)} ${a.label} 중심` : "법령 전체";
@@ -1064,6 +1068,7 @@ export function mount(root: HTMLElement, D: Graph, opts: { onFocus?: (a: FocusIn
       setTimeout(() => { btn.textContent = label; }, 2500);
     } finally {
       saveMenu.removeAttribute("aria-busy");
+      root.dispatchEvent(new CustomEvent("lw-save", { detail: null }));
     }
   };
   const saveBtns = [...root.querySelectorAll<HTMLButtonElement>("[data-save]")];
