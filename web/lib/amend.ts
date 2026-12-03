@@ -11,7 +11,7 @@ const SOURCES = ["law", "admrul", "ordin"];
 
 // 문서 목록은 함수가 살아 있는 동안 한 번만 읽는다(약 19만 행)
 const g = globalThis as unknown as { __amendCat?: Promise<Catalog>; __amendTerms?: ReturnType<typeof makeTerms> };
-function catalog(): Promise<Catalog> {
+export function catalog(): Promise<Catalog> {
   g.__amendCat ??= (async () => {
     const rows = await q<{ source: string; mst: string; name: string; short_name: string | null; authority: string | null }>(
       "select source, mst, name, short_name, authority from laws where status = '현행' and source = any($1)", [SOURCES]);
@@ -22,10 +22,10 @@ function catalog(): Promise<Catalog> {
   })().catch((e) => { g.__amendCat = undefined; throw e; });
   return g.__amendCat;
 }
-const terms = () => (g.__amendTerms ??= makeTerms(conceptTerms as ConceptTerm[]));
+export const terms = () => (g.__amendTerms ??= makeTerms(conceptTerms as ConceptTerm[]));
 
 // 아직 안 받은 문서의 조문 열쇠를 받는다
-async function fillKeys(cat: Catalog, need: string[]) {
+export async function fillKeys(cat: Catalog, need: string[]) {
   const want = need.filter((k) => !cat.keys.has(k));
   if (!want.length) return;
   const pairs = want.map((k) => k.split("|"));

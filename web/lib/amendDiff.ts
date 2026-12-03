@@ -40,7 +40,7 @@ const DELEG = /(대통령령|총리령|[가-힣]*부령|[가-힣]*규칙|조례|
 // 관계 비교 열쇠: 근거 문장·출발 위치(항·호)는 빼고, 어디를 어떻게 가리키는지로만 같다고 본다
 export const relKey = (r: Row) => JSON.stringify([r.type, r.dst, r.dst_key, r.granularity, r.dst_part, r.mutatis, squash(r.dst_text), r.dst_note]);
 // 상대 표시: 대상 문서 이름과 조(못 찾은 것은 원문 표기와 비고)
-const rowTarget = (cat: Catalog, r: Row) => {
+export const rowTarget = (cat: Catalog, r: Row) => {
   if (!r.dst) return r.dst_text + (r.dst_note ? ` (${r.dst_note})` : "");
   const name = cat.docs.get(`${r.dst[0]}|${r.dst[1]}`)?.name ?? r.dst_text;
   const k = r.dst_key;
@@ -55,7 +55,7 @@ function countMap<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
 
 // "제2항제3호" → [2, "3"] (항이 없으면 null)
 const CIRC = (c: string) => { const cp = c.codePointAt(0)!; return cp >= 0x2460 && cp <= 0x2473 ? cp - 0x2460 + 1 : cp >= 0x3251 && cp <= 0x325f ? cp - 0x3251 + 21 : null; };
-function partExists(part: string, st: ReturnType<typeof inferStructure>): boolean {
+export function partExists(part: string, st: ReturnType<typeof inferStructure>): boolean {
   const m = /^(?:제([0-9]+)항)?(?:제([0-9]+(?:의[0-9]+)?)호)?/u.exec(part);
   if (!m || (!m[1] && !m[2])) return true;
   const hang = m[1] ? Number(m[1]) : null, ho = m[2] ?? null;
