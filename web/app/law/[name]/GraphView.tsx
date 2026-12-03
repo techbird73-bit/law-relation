@@ -120,6 +120,9 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           연관법령카드 내려받기
           <span className="tag">XLSX</span>
         </a>}
+        {/* 법령 전체 개정안(서식 파일로 올림)은 따로 화면을 둔다. 지금 고른 조문의 법령(시행령 등)을 먼저 고른 채 연다 */}
+        {!api && <a className="btn" href={`/amend/${encodeURIComponent(name)}${focus ? `?law=${focus.law}` : ""}`}
+          title="현행 조문을 채운 서식(엑셀·한글)을 내려받아 고쳐 올리면 조문이 어떻게 바뀌는지 보여 줍니다">법령 전체 개정안</a>}
         {card && card !== "busy" && <span className="sub" role="alert">{card}</span>}
         {state !== "ok" && state !== "loading" && state !== "empty" && <span className="sub" role="status">{state}</span>}
         <form action="/" className="searchform mini" role="search">

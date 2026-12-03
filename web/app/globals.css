@@ -463,3 +463,29 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .ai-summary p { margin: 0 0 6px; line-height: 1.6; }
 .ai-summary ol { margin: 0 0 6px; padding-left: 20px; }
 .ai-summary li { margin: 3px 0; }
+
+/* 법령 전체 개정안 화면(/amend/법률이름): 단계 카드 세 개를 위아래로 쌓는다 */
+.amend-law { max-width: 1100px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.amend-law-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.amend-law-head h1 { margin: 0; font-size: 1.3rem; color: var(--ink); }
+.amend-step { padding: 12px 14px; gap: 10px; }
+.amend-step h2 { margin: 0; font-size: 1rem; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.step-no { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--panel); font-size: .8rem; }
+.amend-step .amend-modes { flex-wrap: wrap; }
+.amend-step .amend-modes .btn { flex: none; }
+.fmt-tag { font-size: .68rem; font-weight: 700; padding: 0 5px; margin-left: 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+.amend-guide summary { cursor: pointer; font-size: .8rem; color: var(--accent); }
+.amend-guide ol { margin: 6px 0 0; padding-left: 20px; font-size: .8rem; color: var(--ink); line-height: 1.7; }
+.amend-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 12px; border: 2px dashed var(--line); border-radius: 10px; cursor: pointer; color: var(--ink); }
+.amend-drop:hover { border-color: var(--accent); background: var(--accent-soft); }
+.amend-drop.off { opacity: .5; cursor: default; }
+.amend-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.amend-drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.amend-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.amend-chips .btn[aria-selected="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.am-badge.am-keep { background: var(--bg); color: var(--muted); }
+.amend-issues { margin: 0; padding-left: 18px; font-size: .82rem; line-height: 1.7; color: var(--ink); max-height: 320px; overflow: auto; }
+.amend-issues.err li { color: var(--am-del); }
+.amend-row { cursor: pointer; }
+.amend-row:hover td { background: var(--accent-soft); }
+.amend-result .amend-table td:nth-child(4) { white-space: normal; }
