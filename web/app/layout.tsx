@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 // 사용자 매뉴얼 PDF(web/public/manual.pdf). 매뉴얼을 다시 만들면 파일과 함께 이 날짜·쪽수·크기를 고친다
-const MANUAL = { date: "2026년 12월 2일", pages: 75, size: "5.6MB" };
+const MANUAL = { date: "2026년 12월 3일", pages: 85, size: "6.8MB" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

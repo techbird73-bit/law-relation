@@ -17,9 +17,9 @@ const graphReady = "document.querySelector('#list button') && document.querySele
 try {
   await p.goto(B + "/law/" + encodeURIComponent("주민등록법"), graphReady);
   await p.sleep(1200);
-  await p.mark([box(await R(".graph-page header h1"), 1), box(await R(".card-dl"), 2), box(await R(".searchform.mini"), 3),
-    box(await R("#tabs"), 4), box(await R("#filters label"), 5), box(await R(".graph-main .panel"), 6),
-    box(await R(".graph-wrap"), 7), box(await R('.panel[aria-label="상세"]'), 8)]);
+  await p.mark([box(await R(".graph-page header h1"), 1), box(await R(".searchform.mini"), 2), box(await R(".card-dl"), 3), box(await R(".amend-law-btn"), 4),
+    box(await R("#tabs"), 5), box(await R("#filters label"), 6), box(await R(".graph-main .panel"), 7),
+    box(await R(".graph-wrap"), 8), box(await R('.panel[aria-label="상세"]'), 9)]);
   await p.shot("shots/09_graph_overview.png");
   await p.unmark();
 
