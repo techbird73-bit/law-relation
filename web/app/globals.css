@@ -492,3 +492,14 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .amend-row { cursor: pointer; }
 .amend-row:hover td { background: var(--accent-soft); }
 .amend-result .amend-table td:nth-child(4) { white-space: normal; }
+/* 법령 전체 개정안 결과 탭: 함께 고칠 조문(법령별 접기)·관계 변화 표 */
+.amend-tabs { justify-content: space-between; }
+.amend-status.err { color: var(--am-del); }
+.amend-groups { display: flex; flex-direction: column; gap: 4px; }
+.amend-groups details { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.amend-groups summary { cursor: pointer; padding: 8px 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.amend-groups details[open] summary { border-bottom: 1px solid var(--line); }
+.amend-groups .amend-table-wrap { padding: 0 6px 6px; }
+.amend-link { margin-left: auto; font-size: .8rem; }
+.amend-result .amend-change-table td { white-space: normal; }
+.amend-result .amend-change-table td:first-child { white-space: nowrap; }
