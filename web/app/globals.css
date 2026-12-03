@@ -175,6 +175,8 @@ button.btn, a.btn, summary.btn { font: inherit; font-size: .82rem; border: 1px s
 .graph-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
 .graph-page header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
 .graph-page h1 { font-family: var(--font-head); font-size: 1.35rem; margin: 0; text-wrap: balance; }
+/* 건수 요약은 길어서, 자리가 모자라면 검색창을 아랫줄로 밀지 않고 제 칸 안에서 줄을 바꾼다 */
+.graph-page header #summary { flex: 1 1 240px; min-width: 0; }
 /* 연관법령카드 내려받기: 엑셀 초록 바탕 + 아이콘 + XLSX 꼬리표로 눈에 띄게(2026-11-18 사용자 요청) */
 .graph-page a.btn.card-dl { display: inline-flex; align-items: center; gap: 8px; align-self: center; text-decoration: none;
   font-size: .92rem; font-weight: 700; white-space: nowrap; padding: 7px 14px 7px 11px; border-radius: 8px;
@@ -199,7 +201,8 @@ button.btn, a.btn, summary.btn { font: inherit; font-size: .82rem; border: 1px s
 .save-list button { background: none; border: 0; color: var(--ink); font: inherit; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
 .save-list button:hover, .save-list button:focus-visible { background: var(--bg); }
 /* 관계도 상단 검색창: 잘 보이게 크게, 테두리는 강조색(2026-11-17 사용자 요청) */
-.searchform.mini { margin: 0 0 0 auto; width: min(100%, 440px); gap: 6px; }
+/* 폭은 남는 자리만큼(280~440px) 줄어들어, 머리줄 단추가 늘어도 넓은 화면에서는 한 줄에 남는다 */
+.searchform.mini { margin: 0 0 0 auto; flex: 1 1 280px; max-width: 440px; gap: 6px; }
 .searchform.mini input { font-size: 1rem; padding: 9px 14px; border: 2px solid var(--accent); border-radius: 8px; }
 .searchform.mini input::placeholder { color: var(--muted); }
 .searchform.mini input:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 0; }
