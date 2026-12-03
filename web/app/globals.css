@@ -174,7 +174,7 @@ button.btn, a.btn, summary.btn { font: inherit; font-size: .82rem; border: 1px s
 /* 관계도 */
 .graph-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
 /* 머리: 2열·2줄 격자. 윗줄 법령 이름 | 검색창, 아랫줄 건수 요약 | 단추 둘. 줄마다 세로 가운데를 맞추고 오른쪽 칸(검색창·단추)은 오른쪽 끝을 맞춘다 */
-.graph-page header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 600px); align-items: center; gap: 8px 24px; }
+.graph-page header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 600px); align-items: center; gap: 8px 56px; }
 .graph-page h1 { grid-column: 1; grid-row: 1; font-family: var(--font-head); font-size: 1.35rem; margin: 0; text-wrap: balance; }
 .graph-page .head-sub { grid-column: 1; grid-row: 2; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .graph-page header .searchform.mini { grid-column: 2; grid-row: 1; }
