@@ -112,32 +112,48 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
 
   return (
     <div className="graph-page" ref={root}>
+      {/* 머리: 왼쪽은 법령 이름·건수 요약, 오른쪽은 큰 검색창과 그 아래 같은 크기 단추 둘(2026-12-03 사용자 요청: 한 줄에 다 있어 어지럽다) */}
       <header>
-        <h1 id="title">{name} 관계도</h1>
-        {/* summary는 mount()가 채운다. React가 다시 그려도 덮어쓰지 않게 상태 문구는 따로 둔다 */}
-        <span className="sub" id="summary"></span>
-        {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
-        {kindLabel && <span className="tag doc-kind">{kindLabel}</span>}
-        {!api && <a className="btn card-dl" href={cardHref} download onClick={downloadCard} aria-busy={card === "busy"}
-          title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">
-          {/* 표 문서 위에 아래 화살표: 엑셀 파일을 내려받는다는 뜻 */}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-            <path d="M14 3v6h6" />
-            <path d="M12 12v6M9 15.5l3 3 3-3" />
-          </svg>
-          연관법령카드 내려받기
-          <span className="tag">XLSX</span>
-        </a>}
-        {/* 법령 전체 개정안(서식 파일로 올림)은 따로 화면을 둔다. 지금 고른 조문의 법령(시행령 등)을 먼저 고른 채 연다 */}
-        {!api && <a className="btn" href={`/amend/${encodeURIComponent(name)}${focus ? `?law=${focus.law}` : ""}`}
-          title="현행 조문을 채운 서식(엑셀·한글)을 내려받아 고쳐 올리면 조문이 어떻게 바뀌는지 보여 줍니다">법령 전체 개정안</a>}
-        {card && card !== "busy" && <span className="sub" role="alert">{card}</span>}
-        {state !== "ok" && state !== "loading" && state !== "empty" && <span className="sub" role="status">{state}</span>}
-        <form action="/" className="searchform mini" role="search">
-          <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
-          <button type="submit" className="btn">찾기</button>
-        </form>
+        <div className="head-main">
+          <h1 id="title">{name} 관계도</h1>
+          {/* summary는 mount()가 채운다. React가 다시 그려도 덮어쓰지 않게 상태 문구는 따로 둔다 */}
+          <span className="sub" id="summary"></span>
+          {kindLabel && <span className="tag doc-kind">{kindLabel}</span>}
+          {card && card !== "busy" && <span className="sub" role="alert">{card}</span>}
+          {state !== "ok" && state !== "loading" && state !== "empty" && <span className="sub" role="status">{state}</span>}
+        </div>
+        <div className="head-side">
+          <form action="/" className="searchform mini" role="search">
+            <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
+            <button type="submit" className="btn">찾기</button>
+          </form>
+          {!api && <div className="head-btns">
+            {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
+            <a className="btn head-btn card-dl" href={cardHref} download onClick={downloadCard} aria-busy={card === "busy"}
+              title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">
+              {/* 표 문서 위에 아래 화살표: 엑셀 파일을 내려받는다는 뜻 */}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+                <path d="M14 3v6h6" />
+                <path d="M12 12v6M9 15.5l3 3 3-3" />
+              </svg>
+              연관법령카드 내려받기
+              <span className="tag">XLSX</span>
+            </a>
+            {/* 법령 전체 개정안(서식 파일로 올림)은 따로 화면을 둔다. 지금 고른 조문의 법령(시행령 등)을 먼저 고른 채 연다 */}
+            <a className="btn head-btn amend-law-btn" href={`/amend/${encodeURIComponent(name)}${focus ? `?law=${focus.law}` : ""}`}
+              title="현행 조문을 채운 서식(엑셀·한글)을 내려받아 고쳐 올리면 조문이 어떻게 바뀌는지 보여 줍니다">
+              {/* 문서 위에 연필: 개정안을 쓴다는 뜻 */}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5" />
+                <path d="M14 3v6h6v3" />
+                <path d="M18.5 14.5l2 2L15 22h-2v-2z" />
+              </svg>
+              법령 전체 개정안
+              <span className="tag">분석</span>
+            </a>
+          </div>}
+        </div>
       </header>
       {state === "empty" && (
         <section className="panel empty-doc" role="status">
