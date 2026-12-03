@@ -517,3 +517,7 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .amend-link { margin-left: auto; font-size: .8rem; }
 .amend-result .amend-change-table td { white-space: normal; }
 .amend-result .amend-change-table td:first-child { white-space: nowrap; }
+/* 좁은 칸에서 "제2/조"처럼 끊기지 않게 사유(마지막 칸) 말고는 최소 폭을 둔다 */
+.amend-result .amend-change-table td:not(:first-child):not(:last-child) { min-width: 10em; }
+.amend-result .amend-change-table td:last-child { min-width: 18em; }
+.amend-result .amend-change-table td:nth-child(3) { white-space: nowrap; } /* 이 법령 조문(제36조 → 제36조의2) */
