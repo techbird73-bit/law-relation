@@ -93,7 +93,7 @@ const lbl = (s, x, y, w, t, color = C.sub, sz = 9.5) => s.text(x, y, w, 0.28, [[
   s.text(1.0, 3.15, 10.5, 1.2, [[{ t: "개발자·데이터 분석가를 위한 구조·데이터·운영 안내서", sz: 20, color: "C9D3E6" }],
     [{ t: "개념과 용어, 전체 아키텍처, DB 구성, 데이터 흐름, 단위 기능, 운영, 트러블슈팅", sz: 14, color: "9FB0CC" }]], { inset: 0, sp: 1.4 });
   s.text(1.0, 5.45, 10, 1.0, [[{ t: "2026년 11월 21일 기준(현재 버전) · https://kor-lawweave.app", sz: 13, color: C.white }],
-    [{ t: "저장소 techbird73-bit/law-relation (비공개) · 비밀값은 이 문서에 적지 않는다", sz: 12, color: "9FB0CC" }]], { inset: 0, sp: 1.4 });
+    [{ t: "저장소 techbird73-bit/law-relation (공개, 2026-12-03부터) · 비밀값은 이 문서에 적지 않는다", sz: 12, color: "9FB0CC" }]], { inset: 0, sp: 1.4 });
   s.text(W - 2.6, 1.15, 1.5, 1.5, [[{ t: "法", sz: 54, b: 1, color: "F2C9C2" }]], { geom: "roundRect", radius: 6000, fill: "5A2A2A", line: C.red, lineW: 38100, align: "ctr", anchor: "ctr", inset: 0 });
   add(s);
 }
@@ -274,7 +274,7 @@ chapter(3, "전체 아키텍처", "법제처 원본이 어떻게 수집·저장�
   box(s, 0.55, 4.85, 2.1, 1.05, "Anthropic API", "Claude Haiku\n개념차용·유사 판정", C.similar);
   // 가운데: 실행 장소
   s.shape(3.15, 1.75, 3.6, 4.55, { fill: C.paper, line: C.line, geom: "roundRect", radius: 4000 });
-  lbl(s, 3.15, 1.80, 3.6, "GitHub Actions (비공개 저장소)", C.navy, 11);
+  lbl(s, 3.15, 1.80, 3.6, "GitHub Actions (공개 저장소)", C.navy, 11);
   box(s, 3.35, 2.20, 3.2, 0.95, "매일 갱신 03:00", "collect_raw.py → daily_update.py", C.deleg, { sz: 11.5 });
   box(s, 3.35, 3.30, 3.2, 0.85, "아침 감시 09:00", "watch.py", C.cite, { sz: 11.5 });
   box(s, 3.35, 4.30, 3.2, 0.85, "월간 재계산(예정)", "full_recompute.py", C.gold, { sz: 11.5 });
@@ -748,7 +748,7 @@ chapter(8, "운영", "정기 작업을 지켜보고, 수동으로 돌리고, 배
   let y = head(s, "비용과 한도", "돈이 드는 작업은 미리 알리고 승인받는다.");
   table(s, y, ["항목", "한도·요금", "현재", "넘으면"], [
     ["Claude API(개념차용 등)", "월 상한 20달러(AI_CAP)", "11월 약 0.2달러", "남은 조문을 다음 달로 미룸, 80%에 아침 감시 경고"],
-    ["GitHub Actions(비공개)", "월 2,000분 무료(작업 하나 최대 6시간)", "매일 갱신 하루 수십 분 + 월간 재계산 40~60분 예상", "지출 상한 0이면 그 달 멈춤. 공개 저장소는 무제한(공개는 보류)"],
+    ["GitHub Actions(공개)", "표준 실행기 무료·시간 제한 없음(작업 하나 최대 6시간)", "매일 갱신 하루 수십 분 + 월간 재계산 40~60분 예상", "저장소에 60일 동안 커밋이 없으면 예약 실행이 꺼짐(Actions 탭에서 다시 켬)"],
     ["Supabase Pro", "DB 8GB 기본, 전송량 250GB", "DB 약 6.8GB(85%)", "GB당 약 0.125달러. 큰 표 정리 검토(llm_judgments 등)"],
     ["Vercel Pro", "월 20달러(크레딧 포함), 함수·전송 사용량", "여유", "사용량 요금, 지출 상한·알림 설정 가능"],
     ["법제처 Open API", "무료, 과도 요청 차단 위험", "동시 2개 이하 유지", "차단 시 수집 실패 → 이슈 알림"],

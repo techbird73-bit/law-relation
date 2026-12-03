@@ -93,7 +93,7 @@
 
 ## 2026-11-14 Supabase Storage·GitHub Actions 연결
 
-- 저장소: GitHub `techbird73-bit/law-relation`(비공개). 비밀값은 `LAW_OC`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`.
+- 저장소: GitHub `techbird73-bit/law-relation`(2026-12-03 공개로 전환, 그 전엔 비공개). 비밀값은 `LAW_OC`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`.
 - Supabase는 새 방식 키(`sb_secret_...`)를 쓴다. 이전 방식 `service_role` 키는 2026년 말까지 단계적으로 없어진다.
   - Storage REST에 `apikey`와 `Authorization: Bearer` 헤더 모두 이 키를 넣어 동작하는 것을 실측했다(버킷 생성, 업로드, 존재 확인, 다운로드, 덮어쓰기, 삭제).
 - **Data API 화면의 Project URL은 `https://xxx.supabase.co/rest/v1/`처럼 경로가 붙어 있다.** 그대로 쓰면 Storage 요청이 PostgREST로 가서 PGRST125 오류가 난다. 코드에서 주소 부분만 떼어 쓰도록 했다(GitHub 비밀값도 그대로 두어도 됨).
@@ -593,3 +593,9 @@
 - 새 절 4-16 '법령 전체 개정안'(열기·서식 내려받기와 올리기·서식 쓰는 법 표·서식 오류·조문 대비·함께 고칠 조문·관계 변화·기다릴 때, 캡처 47~53, `tools/shoot_amend_law.mjs`가 받은 서식을 exceljs로 고쳐 올려 찍음). 기존 4-16 '그 밖의 기능'은 4-17로, 1초 넘는 처리의 가운데 안내 항목 추가. 3장 표 한 줄, 5장 예제 6, 6장 질문 (5) 추가. 갱신 시각 '매일 새벽' → '매일 아침 6시'.
 - 캡처하다 화면 문제를 찾아 고침: 결과 표 좁은 칸에서 '제2/조', '제36조의/2'처럼 끊김 → 사유 말고는 최소 폭 10em, '이 법령 조문' 칸은 줄바꿈 없음.
 - 결과: pptx 85장, PowerPoint로 저장한 PDF 6.8MB → web/public/manual.pdf, layout.tsx MANUAL(12월 3일·85쪽·6.8MB). hwpx는 만들지 않음(12-02 지시).
+
+## 2026-12-03 저장소 공개 전환(사용자 "AI 심사위원이 GitHub 코드를 점검한다", 사용자가 직접 Make public)
+- 공개 전 점검: 실제 비밀값(Supabase 키·DB 주소·Anthropic 키·관리자 비밀번호)은 이력 전체에서 0건, .env는 커밋된 적 없음. 커밋 작성자 이메일과 법제처 인증키(GitHub 아이디와 같은 값)는 보이지만 사용자가 상관없다고 함.
+- 영향 점검: 워크플로는 schedule·workflow_dispatch만 받아 남의 PR로 비밀값을 꺼낼 수 없다. 로그·실패 기록(failed_*.jsonl)에는 OC가 든 요청 주소를 남기지 않는다(오류 문구와 요청 변수만). Vercel 배포·Cron(/api/cron/dispatch는 CRON_SECRET 없으면 401)·사이트는 저장소 공개 여부와 무관.
+- 달라진 점: Actions 실행 기록·로그·실패 기록 파일·알림 이슈를 누구나 본다(아침 감시의 AI 사용액 포함). 표준 실행기 시간은 무료·무제한이 됐다.
+- 주의: 공개 저장소는 60일 동안 커밋이 없으면 예약 워크플로가 꺼진다(GitHub이 미리 메일). 그러면 Vercel Cron의 dispatch도 실패하니, Actions 탭에서 다시 켜거나 그 전에 커밋한다.
