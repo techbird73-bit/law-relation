@@ -1,5 +1,6 @@
 "use client";
 // 관계도 화면(법령 체계, 또는 행정규칙·자치법규 문서 하나): API에서 데이터를 받아 마인드맵·조문 목록·상세 패널을 그린다
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Graph } from "@/lib/graph";
 import type { AmendResult } from "@/lib/amend";
@@ -109,6 +110,9 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
 
   const panel = amendOpen && focus ? <AmendPanel key={focus.id} focus={focus} onResult={onResult} onClose={closeAmend} /> : null;
   const n = amend ? amendCounts(amend.r) : null;
+  // 불러오기 실패(없는 법령 등): 빈 틀과 단추 대신 까닭과 다시 찾는 길만 보여 준다
+  const failed = state !== "ok" && state !== "loading" && state !== "empty";
+  const blank = state === "empty" || failed;
 
   return (
     <div className="graph-page" ref={root}>
@@ -120,13 +124,12 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
           <span className="sub" id="summary"></span>
           {kindLabel && <span className="tag doc-kind">{kindLabel}</span>}
           {card && card !== "busy" && <span className="sub" role="alert">{card}</span>}
-          {state !== "ok" && state !== "loading" && state !== "empty" && <span className="sub" role="status">{state}</span>}
         </div>
         <form action="/" className="searchform mini" role="search">
           <input name="q" type="search" placeholder="다른 법령·규칙 찾기(이름·약칭)" aria-label="법령·행정규칙·자치법규 이름이나 약칭" />
           <button type="submit" className="btn">찾기</button>
         </form>
-          {!api && <div className="head-btns">
+          {!api && !failed && <div className="head-btns">
             {/* 연관법령카드(엑셀): 서버가 만들어 바로 내려받게 한다. 필요도 '하'와 같은 법령 안 인용은 빠진다 */}
             <a className="btn head-btn card-dl" href={cardHref} download onClick={downloadCard} aria-busy={card === "busy"}
               title="조문별 연관법령을 엑셀로 내려받습니다(필요도 '하'와 같은 법령 안 인용은 빠짐)">
@@ -161,11 +164,18 @@ export default function GraphView({ name, api, kindLabel }: { name: string; api?
             국가법령정보센터에서 원문 보기</a></p>
         </section>
       )}
-      <div className="tabbar" hidden={state === "empty"}>
+      {failed && (
+        <section className="panel empty-doc" role="alert">
+          <h2>관계도를 열지 못했습니다</h2>
+          <p>{state}</p>
+          <p>이름이 바뀌었거나 현행이 아닌 법령·규칙일 수 있습니다. 위 검색창이나 <Link href="/">첫 화면</Link>에서 다시 찾아 주세요.</p>
+        </section>
+      )}
+      <div className="tabbar" hidden={blank}>
         <div className="tabs" id="tabs" role="tablist" aria-label="관계 종류"></div>
         <div className="filters" id="filters"></div>
       </div>
-      <main className="graph-main" hidden={state === "empty"}>
+      <main className="graph-main" hidden={blank}>
         <section className="panel" aria-label="조문 목록">
           <h2>조문</h2>
           <input id="search" type="search" placeholder="조문 번호나 제목으로 찾기" aria-label="조문 찾기" />
