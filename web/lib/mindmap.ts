@@ -259,10 +259,12 @@ export function mount(root: HTMLElement, D: Graph, opts: { onFocus?: (a: FocusIn
     const edgeColor = (ele: any) => (ele.data("kind") ? css(KIND_COLOR[ele.data("kind")] || "e-internal") : css("muted"));
     const colors = [...new Set(Object.values(KIND_COLOR))];
     return [
-      { selector: "node", style: { shape: "round-rectangle", width: "data(w)", height: 22, label: "data(label)",
+      { selector: "node", style: { shape: "round-rectangle", height: 22, label: "data(label)",
         "font-family": css("font-text") || "sans-serif", "font-size": 12, color: css("ink"), "text-valign": "center",
-        "text-halign": "center", "text-wrap": "ellipsis", "text-max-width": "data(tw)", "background-color": css("panel"),
+        "text-halign": "center", "text-wrap": "ellipsis", "background-color": css("panel"),
         "border-width": 1, "border-color": css("line") } },
+      // 폭은 w·tw가 있는 상자에만 건다(묶음 상자 G:*에는 없어 매핑 경고가 수백 건 나왔다)
+      { selector: "node[w]", style: { width: "data(w)", "text-max-width": "data(tw)" } },
       { selector: "node.center", style: { height: 30, "font-size": 13, "font-weight": 700, "background-color": css("accent"),
         color: css("panel"), "border-width": 0 } },
       { selector: "node.hub", style: { height: 26, "font-weight": 700, "background-color": css("ink"), color: css("panel"), "border-width": 0 } },
@@ -279,7 +281,7 @@ export function mount(root: HTMLElement, D: Graph, opts: { onFocus?: (a: FocusIn
       { selector: "node:selected", style: { "border-width": 3, "border-color": css("accent") } },
       { selector: "node.grp", style: { shape: "round-rectangle", "background-opacity": 0.04, "border-width": 1.5, "border-style": "dashed",
         padding: 12, label: "data(label)", "text-valign": "top", "text-halign": "center", "text-margin-y": -4, "font-size": 12,
-        "font-weight": 700, width: "auto", height: "auto" } },
+        "font-weight": 700 } }, // 묶음 상자 크기는 Cytoscape가 안의 상자에 맞춰 정한다
       ...Object.values(SRC_COLOR).map((c) => ({ selector: `node.grp-${c}`, style: { "border-color": css(c), color: css(c), "background-color": css(c) } })),
       // 개정안 겹쳐 보기: 생김 초록, 사라짐 빨강 점선, 점검 주황, 바뀌지 않은 것은 흐리게
       { selector: ".am-dim", style: { opacity: 0.22 } },
