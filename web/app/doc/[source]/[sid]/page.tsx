@@ -15,7 +15,8 @@ async function docName(source: string, sid: string): Promise<string | null> {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { source, sid } = await params;
-  return { title: `${(await docName(source, sid)) ?? "문서"} 관계도 · KorLawWeave` };
+  const name = await docName(source, sid);
+  return { title: name ? `${name} 관계도 · KorLawWeave` : "찾을 수 없는 화면 · KorLawWeave" };
 }
 
 export default async function DocPage({ params }: Props) {

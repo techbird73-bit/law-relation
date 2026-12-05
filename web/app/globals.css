@@ -521,3 +521,8 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .amend-result .amend-change-table td:not(:first-child):not(:last-child) { min-width: 10em; }
 .amend-result .amend-change-table td:last-child { min-width: 18em; }
 .amend-result .amend-change-table td:nth-child(3) { white-space: nowrap; } /* 이 법령 조문(제36조 → 제36조의2) */
+/* 404 안내 화면(not-found.tsx) */
+.not-found { max-width: 640px; margin: 12vh auto; padding: 0 24px; text-align: center; }
+.not-found h1 { font-family: var(--font-head); font-size: 1.6rem; margin: 0 0 12px; }
+.not-found p { color: var(--muted); margin: 8px 0; }
+.not-found .btn { display: inline-block; margin-top: 16px; text-decoration: none; }
