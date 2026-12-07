@@ -34,6 +34,9 @@ class LocalStorage:
     def get(self, key: str) -> bytes:
         return self._path(key).read_bytes()
 
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
+
 
 class SupabaseStorage:
     """Supabase Storage REST API를 표준 라이브러리로 호출한다. 버킷은 비공개로 만든다."""
@@ -81,6 +84,13 @@ class SupabaseStorage:
     def get(self, key: str) -> bytes:
         with self._request("GET", self._object_path(key)) as resp:
             return resp.read()
+
+    def delete(self, key: str) -> None:
+        try:
+            self._request("DELETE", self._object_path(key)).close()
+        except urllib.error.HTTPError as e:
+            if e.code not in (400, 404):  # 없는 파일은 지운 것으로 본다
+                raise
 
 
 def make_storage(kind: str = "auto"):

@@ -38,8 +38,9 @@ def body_key(source: str, item: dict) -> str:
 
 
 # 목록 한 쪽이 실패하면 기다렸다 다시 묻는 간격(초). 2026-11-20 03:00 실행이 행정규칙 목록 150쪽에서 DNS 오류 한 번으로
-# 통째로 멈췄다(lawapi.fetch의 재시도는 합쳐 3초뿐). 합쳐 약 9분까지 기다린다
-LIST_RETRY_WAITS = (10, 30, 60, 120, 300)
+# 통째로 멈췄다(lawapi.fetch의 재시도는 합쳐 3초뿐). 2026-12-06에는 법제처 DNS 장애가 9분을 넘겨 그때의 상한(약 9분)으로도
+# 멈췄다. 합쳐 약 19분까지 기다린다
+LIST_RETRY_WAITS = (10, 30, 60, 120, 300, 300, 300)
 LIST_RETRIES: dict[str, int] = {}   # 대상별 목록 재시도 횟수(운영 대시보드에 남긴다)
 
 
@@ -55,18 +56,21 @@ def fetch_page_patient(fetch_page, source, page, waits=LIST_RETRY_WAITS, sleep=t
             sleep(wait)
 
 
-def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_every=50, sleep=time.sleep,
-                 workers=1) -> list[dict]:
+def collect_list(source, storage, fetch_page, today, save_every=50, sleep=time.sleep, workers=1) -> list[dict]:
     """목록 전체를 받아 날짜별 스냅숏으로 저장한다. 오늘 스냅숏이 있으면 그것을 쓴다.
-    workers개 쪽을 동시에 받는다(2026-11-20: 자치법규 1,624쪽을 한 쪽씩 받느라 수집이 2시간 넘게 걸렸다)."""
+    workers개 쪽을 동시에 받는다(2026-11-20: 자치법규 1,624쪽을 한 쪽씩 받느라 수집이 2시간 넘게 걸렸다).
+    중간 저장(ckpt_key)은 원본과 같은 저장소에 둔다. 2026-12-06에 자치법규 1,537쪽까지 받고 멈췄는데, 중간 저장이
+    실행 서버 로컬에만 있어 재실행이 1쪽부터 다시 받느라 1시간 41분이 더 걸렸다."""
     snap_key = f"list/{source}/{today}.json.gz"
     if storage.exists(snap_key):
         return json.loads(gzip.decompress(storage.get(snap_key)))
 
-    state_dir = Path(state_dir)
-    state_dir.mkdir(parents=True, exist_ok=True)
-    ckpt = state_dir / f"list_{source}_{today}.json"
-    state = json.loads(ckpt.read_text(encoding="utf-8")) if ckpt.exists() else {"next_page": 1, "total": None, "items": []}
+    ckpt_key = f"list/{source}/{today}.partial.json.gz"
+    if storage.exists(ckpt_key):
+        state = json.loads(gzip.decompress(storage.get(ckpt_key)))
+        print(f"  [{SOURCES[source]}] 중간 저장에서 이어 받음: {state['next_page']}쪽부터", flush=True)
+    else:
+        state = {"next_page": 1, "total": None, "items": []}
 
     page = state["next_page"]
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -83,7 +87,10 @@ def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_e
             before, page = page, page + len(batch)
             state["next_page"] = page
             if (page - 1) // save_every > (before - 1) // save_every:
-                ckpt.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+                try:
+                    storage.put(ckpt_key, gzip.compress(json.dumps(state, ensure_ascii=False).encode("utf-8")))
+                except Exception as e:  # 중간 저장은 보조 기능이라 실패해도 수집은 이어 간다
+                    print(f"  [{SOURCES[source]}] 중간 저장 실패(수집은 계속): {e}", flush=True)
                 print(f"  [{SOURCES[source]}] 목록 {page - 1}/{math.ceil(total / 100)}쪽", flush=True)
             if empty or page > math.ceil(state["total"] / 100):
                 break
@@ -99,7 +106,7 @@ def collect_list(source, storage, fetch_page, today, state_dir=STATE_DIR, save_e
         print(f"  [{SOURCES[source]}] 주의: 전체 {state['total']:,}건인데 {len(unique):,}건을 받았습니다 (수집 중 목록 변동 가능)")
 
     storage.put(snap_key, gzip.compress(json.dumps(unique, ensure_ascii=False).encode("utf-8")))
-    ckpt.unlink(missing_ok=True)
+    storage.delete(ckpt_key)
     return unique
 
 

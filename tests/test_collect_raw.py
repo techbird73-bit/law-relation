@@ -51,7 +51,7 @@ class CollectRawTest(unittest.TestCase):
 
     def test_list_snapshot_strips_links_and_is_reused(self):
         api = FakeApi()
-        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114", self.state)
+        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114")
         self.assertEqual(len(items), 250)
         self.assertEqual(api.page_calls, [1, 2, 3])
         self.assertNotIn("법령상세링크", items[0])
@@ -59,7 +59,7 @@ class CollectRawTest(unittest.TestCase):
         self.assertNotIn("secretkey", raw)
         # 같은 날 다시 실행하면 API를 부르지 않고 스냅숏을 쓴다.
         api2 = FakeApi()
-        again = collect_raw.collect_list("law", self.storage, api2.fetch_page, "20261114", self.state)
+        again = collect_raw.collect_list("law", self.storage, api2.fetch_page, "20261114")
         self.assertEqual(len(again), 250)
         self.assertEqual(api2.page_calls, [])
 
@@ -75,7 +75,7 @@ class CollectRawTest(unittest.TestCase):
                 raise lawapi.LawApiUnavailable("Temporary failure in name resolution")
             return orig(source, page)
         waited = []
-        items = collect_raw.collect_list("law", self.storage, flaky, "20261114", self.state, sleep=waited.append)
+        items = collect_raw.collect_list("law", self.storage, flaky, "20261114", sleep=waited.append)
         self.assertEqual(len(items), 250)
         self.assertEqual(waited, [10, 30])
 
@@ -84,27 +84,56 @@ class CollectRawTest(unittest.TestCase):
             raise lawapi.LawApiUnavailable("down")
         waited = []
         with self.assertRaises(lawapi.LawApiUnavailable):
-            collect_raw.collect_list("law", self.storage, down, "20261114", self.state, sleep=waited.append)
+            collect_raw.collect_list("law", self.storage, down, "20261114", sleep=waited.append)
         self.assertEqual(waited, list(collect_raw.LIST_RETRY_WAITS))
 
     def test_list_fetches_pages_in_parallel(self):
         # 여러 쪽을 동시에 받아도 모든 항목을 한 번씩, 쪽 순서대로 모은다
         api = FakeApi(total=550)
-        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114", self.state, workers=2)
+        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114", workers=2)
         self.assertEqual(len(items), 550)
         self.assertEqual(sorted(api.page_calls), [1, 2, 3, 4, 5, 6])
         self.assertEqual([lawapi.version_keys("law", i)[1] for i in items],
                          [lawapi.version_keys("law", i)[1] for i in api.items])
 
     def test_list_resumes_from_checkpoint(self):
-        self.state.mkdir(parents=True)
         ckpt = {"next_page": 3, "total": 250, "items": [collect_raw.strip_item(law_item(n)) for n in range(200)]}
-        (self.state / "list_law_20261114.json").write_text(json.dumps(ckpt, ensure_ascii=False), encoding="utf-8")
+        self.storage.put("list/law/20261114.partial.json.gz", gzip.compress(json.dumps(ckpt, ensure_ascii=False).encode("utf-8")))
         api = FakeApi()
-        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114", self.state)
+        items = collect_raw.collect_list("law", self.storage, api.fetch_page, "20261114")
         self.assertEqual(api.page_calls, [3])
         self.assertEqual(len(items), 250)
-        self.assertFalse((self.state / "list_law_20261114.json").exists())
+        self.assertFalse(self.storage.exists("list/law/20261114.partial.json.gz"))
+
+    def test_list_rerun_resumes_where_failed_run_stopped(self):
+        # 2026-12-06: 자치법규 목록 1,537쪽에서 멈춘 뒤 재실행이 1쪽부터 다시 받았다. 중간 저장이 저장소에 있으면
+        # 실행 서버가 바뀌어도 멈춘 곳 근처부터 이어 받는다
+        api = FakeApi(total=550)
+        orig = api.fetch_page
+
+        def dies_at_5(source, page):
+            if page == 5:
+                raise lawapi.LawApiUnavailable("Temporary failure in name resolution")
+            return orig(source, page)
+        with self.assertRaises(lawapi.LawApiUnavailable):
+            collect_raw.collect_list("law", self.storage, dies_at_5, "20261114", save_every=2, sleep=lambda s: None)
+        self.assertTrue(self.storage.exists("list/law/20261114.partial.json.gz"))
+        api2 = FakeApi(total=550)
+        items = collect_raw.collect_list("law", self.storage, api2.fetch_page, "20261114", save_every=2)
+        self.assertEqual(api2.page_calls, [5, 6])
+        self.assertEqual(len(items), 550)
+        self.assertFalse(self.storage.exists("list/law/20261114.partial.json.gz"))
+
+    def test_list_checkpoint_failure_does_not_stop_collection(self):
+        class FlakyPut(LocalStorage):
+            def put(self, key, data):
+                if key.endswith(".partial.json.gz"):
+                    raise OSError("저장소 일시 오류")
+                super().put(key, data)
+        storage = FlakyPut(Path(self.tmp.name) / "raw2")
+        api = FakeApi(total=550)
+        items = collect_raw.collect_list("law", storage, api.fetch_page, "20261114", save_every=2)
+        self.assertEqual(len(items), 550)
 
     def test_bodies_saved_redacted_and_skipped_on_rerun(self):
         api = FakeApi(total=5)
