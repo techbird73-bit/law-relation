@@ -1,0 +1,4 @@
+# 소개자료 생성 결과물(검수 그림·pptx·pdf). 배포용 PDF는 web/public/intro.pdf에 복사해 둔다
+check/
+*.pptx
+*.pdf
