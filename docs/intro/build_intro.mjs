@@ -102,7 +102,7 @@ SL.push(async () => {
     s.text(x + 0.3, y + 0.28, w - 0.6, 0.55, [h(k, 22, { color: c })], { inset: 0, anchor: "ctr" });
     s.text(x + 0.3, y + 0.95, w - 0.6, 1.7, [[t("만드는 곳  ", 12.5, { b: 1, color: c }), t(who, 13, { color: C.ink })], [t("종류  ", 12.5, { b: 1, color: c }), t(what, 13, { color: C.ink })], [t("예  ", 12.5, { b: 1, color: c }), t(ex, 13, { color: C.ink })]], { inset: 0, sp: 1.2, after: 6 });
   });
-  const stats = [["약 19만 건", "현행 법령·행정규칙·자치법규"], ["약 329만 개", "조·항·호로 나눈 조문"], ["매일 06:00", "법제처 자료로 자동 갱신"]];
+  const stats = [["약 19만 건", "현행 법령·행정규칙·자치법규"], ["약 329만 개", "조문(조 단위)"], ["매일 06:00", "법제처 자료로 자동 갱신"]];
   stats.forEach(([big, l], i) => {
     const x = M + i * (w + gap);
     s.text(x, 5.1, w, 0.55, [h(big, 24, { color: C.navy })], { inset: 0, anchor: "ctr", align: "ctr" });
