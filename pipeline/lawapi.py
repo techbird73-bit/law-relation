@@ -1,4 +1,5 @@
 # 법제처 Open API(DRF) 목록·본문 조회와 조문 수 세기를 담당하는 클라이언트
+import http.client
 import os
 import re
 import time
@@ -47,7 +48,7 @@ def fetch(endpoint: str, params: dict, oc: str, retries: int = 3, delay: float =
         try:
             with urllib.request.urlopen(url, timeout=60) as resp:
                 text = resp.read().decode("utf-8", errors="replace")
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:  # 뒤의 것은 응답 도중 끊김(IncompleteRead) 등
             last = e
             continue
         head = text.lstrip()[:200].lower()

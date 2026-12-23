@@ -1,7 +1,9 @@
 # 법제처 응답 해석(목록 건수, 조문 수 세기) 로직을 검증하는 단위 테스트
+import http.client
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
 import lawapi  # noqa: E402
@@ -91,6 +93,24 @@ class CountArticlesTest(unittest.TestCase):
         count, _, method = lawapi.count_text_articles(xml)
         self.assertEqual(count, 2)
         self.assertEqual(method, "전체텍스트")
+
+
+class FetchRetryTest(unittest.TestCase):
+    def test_retries_when_response_is_cut(self):
+        """2026-12-23: 응답 도중 끊김(IncompleteRead)은 OSError가 아니라서 재시도 없이 수집 전체가 멈췄다."""
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.side_effect = [http.client.IncompleteRead(b""), b"<LawSearch/>"]
+        with mock.patch.object(lawapi.urllib.request, "urlopen", return_value=resp):
+            self.assertEqual(lawapi.fetch("lawSearch.do", {}, "test", delay=0), "<LawSearch/>")
+
+    def test_always_cut_raises_unavailable(self):
+        """끝까지 끊기면 LawApiUnavailable이어야 목록 수집이 더 기다렸다가 다시 묻는다."""
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"")
+        with mock.patch.object(lawapi.urllib.request, "urlopen", return_value=resp) as opened:
+            with self.assertRaises(lawapi.LawApiUnavailable):
+                lawapi.fetch("lawSearch.do", {}, "test", delay=0)
+        self.assertEqual(opened.call_count, 3)
 
 
 if __name__ == "__main__":
