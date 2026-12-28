@@ -53,6 +53,6 @@ select calls, round(mean_exec_time) as 평균ms, round(max_exec_time) as 최대m
        round((100 * total_exec_time / (select sum(total_exec_time) from pg_stat_statements))::numeric, 2) as 비중,
        shared_blks_read * 8 / 1024 / greatest(calls, 1) as 회당읽기MB, left(query, 120) as 조회
 from pg_stat_statements
-where query like '%from laws%' and query like '%like a%'
+where query like '%from laws%' and query like '%like a%' and query not like 'explain%'
 order by total_exec_time desc limit 10;
 ```
