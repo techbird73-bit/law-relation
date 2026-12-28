@@ -1,31 +1,50 @@
-// 법령 이름·약칭 검색. 법률·시행령·시행규칙을 체계 하나로 묶어 정렬·소관부처 거르기를 한 뒤 돌려준다
+// 법령·행정규칙·자치법규 이름 검색. 띄어 쓴 단어가 모두 든 이름을 먼저 찾고, 하나라도 든 이름은 뒤에 붙일 목록으로 따로 찾는다
 import "server-only";
 import { q } from "./db";
 import { groupSystems, type LawRow, type SortKey, type SystemHit } from "./searchSort";
 import { groupRecent, type RecentDay, type RecentRow } from "./recentLaws";
+import { hitCount, nameExpr, wordPatterns } from "./searchWords";
 
 export type { SystemHit };
 
-// 띄어쓰기를 지우고 LIKE 특수문자를 막은 검색 패턴
-const likeOf = (t: string) => "%" + t.replace(/\s+/g, "").replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+// 법령은 정식 이름과 약칭(예: 정보통신망법) 둘 다에서 찾는다. 사이의 줄바꿈은 검색어에 들어올 수 없어 둘에 걸쳐 맞지 않는다
+const LAW_NAME = "(name || chr(10) || coalesce(short_name, ''))";
+const LAW_COLS = `name, authority,
+            to_char(promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(effective_at, 'YYYY-MM-DD') as effective`;
 
-// orgs: 소관기관 범위(lib/orgs.ts orgScope). 기관을 골랐으면 검색어 없이도 그 기관 소관 전부를 돌려준다
+// 단어가 모두 든 법령. orgs: 소관기관 범위(lib/orgs.ts orgScope). 기관을 골랐으면 검색어 없이도 그 기관 소관 전부를 돌려준다
 export async function searchSystems(term: string, sort: SortKey = "rel", orgs: string[] | null = null): Promise<SystemHit[]> {
-  const t = term.trim();
-  if (!t && !orgs) return [];
-  // 띄어쓰기를 무시하고 정식 이름과 약칭(예: 정보통신망법) 둘 다에서 찾는다. 현행 법령은 수천 개라 전부 가져와 묶는다
-  const like = t ? likeOf(t) : "%";
+  const w = wordPatterns(term);
+  if (!w.length && !orgs) return [];
+  // 현행 법령은 수천 개라 전부 가져와 묶는다
   const rows = await q<LawRow>(
-    `select name, authority,
-            to_char(promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(effective_at, 'YYYY-MM-DD') as effective
+    `select ${LAW_COLS}
      from laws
      where status = '현행' and source = 'law'
-       and (replace(name, ' ', '') like $1 or replace(coalesce(short_name, ''), ' ', '') like $1)
+       and ${nameExpr(LAW_NAME, w)} like all($1::text[])
        and ($2::text[] is null or authority = any($2))
      order by length(name), name`,
-    [like, orgs],
+    [w, orgs],
   );
   return groupSystems(rows, sort, "");
+}
+
+// 단어가 일부만 든 법령(많이 맞은 순). 앞 목록에 이미 나온 체계(shown)는 뺀다
+export async function searchSystemsPartial(term: string, sort: SortKey, orgs: string[] | null, shown: SystemHit[]): Promise<SystemHit[]> {
+  const w = wordPatterns(term);
+  if (w.length < 2) return [];
+  const nm = nameExpr(LAW_NAME, w);
+  const rows = await q<LawRow>(
+    `select ${LAW_COLS}
+     from laws
+     where status = '현행' and source = 'law'
+       and ${nm} like any($1::text[]) and not ${nm} like all($1::text[])
+       and ($2::text[] is null or authority = any($2))
+     order by ${hitCount(nm, "$1", w.length)} desc, length(name), name`,
+    [w, orgs],
+  );
+  const seen = new Set(shown.map((h) => h.base));
+  return groupSystems(rows, sort, "").filter((h) => !seen.has(h.base));
 }
 
 // 행정규칙(훈령·예규·고시 등)·자치법규(조례·규칙 등) 검색(2026-11-20 사용자 요청). 법령과 달리 문서 하나가 관계도 하나다
@@ -38,23 +57,24 @@ const DOC_ORDER: Record<SortKey, string> = {
   prom: "promulgated_at desc nulls last, name", "prom-asc": "promulgated_at nulls last, name",
   eff: "effective_at desc nulls last, name", "eff-asc": "effective_at nulls last, name",
 };
+const DOC_COLS = `name, source_id as sid, coalesce(kind, '') as kind, coalesce(authority, '') as authority,
+              to_char(promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(effective_at, 'YYYY-MM-DD') as effective`;
+// 단어가 모두 든 문서
 export async function searchDocs(term: string, source: DocSource, sort: SortKey, kind: string, orgs: string[] | null, limit: number): Promise<DocResult> {
-  const t = term.trim();
-  if (!t && !orgs) return { all: 0, total: 0, hits: [], kinds: [], orgs: [] };
-  const like = t ? likeOf(t) : "%";
-  const match = `status = '현행' and source = $1 and replace(name, ' ', '') like $2 and ($3::text[] is null or authority = any($3))`;
+  const w = wordPatterns(term);
+  if (!w.length && !orgs) return { all: 0, total: 0, hits: [], kinds: [], orgs: [] };
+  const match = `status = '현행' and source = $1 and ${nameExpr("name", w)} like all($2::text[]) and ($3::text[] is null or authority = any($3))`;
   // 종류·기관 선택 상자는 이름이 맞는 문서 전체 기준(지금 고른 거르기와 무관)으로 센다
   const [facets, hits] = await Promise.all([
     q<{ kind: string; authority: string; n: number }>(
       `select coalesce(kind, '') as kind, coalesce(authority, '') as authority, count(*)::int as n from laws where ${match} group by 1, 2`,
-      [source, like, orgs]),
+      [source, w, orgs]),
     q<DocHit & { total: number }>(
-      `select name, source_id as sid, coalesce(kind, '') as kind, coalesce(authority, '') as authority,
-              to_char(promulgated_at, 'YYYY-MM-DD') as promulgated, to_char(effective_at, 'YYYY-MM-DD') as effective,
+      `select ${DOC_COLS},
               count(*) over ()::int as total
        from laws where ${match} and ($4 = '' or kind = $4)
        order by ${DOC_ORDER[sort]} limit $5`,
-      [source, like, orgs, kind, limit]),
+      [source, w, orgs, kind, limit]),
   ]);
   const sum = (k: "kind" | "authority") => {
     const m = new Map<string, number>();
@@ -63,6 +83,20 @@ export async function searchDocs(term: string, source: DocSource, sort: SortKey,
   };
   return { all: facets.reduce((s, f) => s + f.n, 0), total: hits[0]?.total ?? 0, hits, kinds: sum("kind"),
            orgs: sum("authority").sort((a, b) => a[0].localeCompare(b[0], "ko")) };
+}
+
+// 단어가 일부만 든 문서(관련도순이면 많이 맞은 순). '조례' 같은 단어는 14만 건이 넘게 맞아 전체 건수는 세지 않는다(세면 2초 넘게 걸림)
+export async function searchDocsPartial(term: string, source: DocSource, sort: SortKey, kind: string, orgs: string[] | null, limit: number): Promise<DocHit[]> {
+  const w = wordPatterns(term);
+  if (w.length < 2) return [];
+  const nm = nameExpr("name", w);
+  return q<DocHit>(
+    `select ${DOC_COLS}
+     from laws
+     where status = '현행' and source = $1 and ${nm} like any($2::text[]) and not ${nm} like all($2::text[])
+       and ($3::text[] is null or authority = any($3)) and ($4 = '' or kind = $4)
+     order by ${sort === "rel" ? `${hitCount(nm, "$2", w.length)} desc, ` : ""}${DOC_ORDER[sort]} limit $5`,
+    [source, w, orgs, kind, limit]);
 }
 
 // 현행본이 없는 시행예정 법령(새로 만들어져 아직 시행 전). 관계도가 없어 검색 결과 아래에 이름·시행일만 안내한다
@@ -83,17 +117,16 @@ export async function recentLaws(): Promise<RecentDay[]> {
 }
 
 export async function searchPending(term: string, orgs: string[] | null = null): Promise<PendingLaw[]> {
-  const t = term.trim();
-  if (!t && !orgs) return [];
-  const like = t ? likeOf(t) : "%";
+  const w = wordPatterns(term);
+  if (!w.length && !orgs) return [];
   return q<PendingLaw>(
     `select name, coalesce(authority, '') as authority, to_char(min(effective_at), 'YYYY-MM-DD') as effective
      from laws p
      where status = '시행예정' and source = 'law' and effective_at >= (now() at time zone 'Asia/Seoul')::date
-       and (replace(name, ' ', '') like $1 or replace(coalesce(short_name, ''), ' ', '') like $1)
+       and ${nameExpr(LAW_NAME, w)} like all($1::text[])
        and ($2::text[] is null or authority = any($2))
        and not exists (select 1 from laws h where h.source = 'law' and h.status = '현행' and h.source_id = p.source_id)
      group by name, authority order by length(name), name limit 30`,
-    [like, orgs],
+    [w, orgs],
   );
 }

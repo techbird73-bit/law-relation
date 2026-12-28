@@ -2,8 +2,11 @@
 import Link from "next/link";
 import { orgScope, orgTree, scopeLabel, CENTRAL_TYPES } from "@/lib/orgs";
 import type { RecentLaw } from "@/lib/recentLaws";
-import { recentLaws, searchDocs, searchPending, searchSystems, type DocResult } from "@/lib/search";
-import { isSort } from "@/lib/searchSort";
+import {
+  recentLaws, searchDocs, searchDocsPartial, searchPending, searchSystems, searchSystemsPartial,
+  type DocHit, type DocResult, type SystemHit,
+} from "@/lib/search";
+import { isSort, SORTS } from "@/lib/searchSort";
 import { LogoMark, Wordmark } from "./Logo";
 import HitLink from "./HitLink";
 import ScrollToResults from "./ScrollToResults";
@@ -46,6 +49,34 @@ const TABS: [Tab, string, string][] = [
 ];
 const EMPTY: DocResult = { all: 0, total: 0, hits: [], kinds: [], orgs: [] };
 
+// 결과 목록 한 덩어리. 법령은 체계, 행정규칙·자치법규는 문서가 한 줄이다
+function Hits({ tab, hits }: { tab: Tab; hits: (SystemHit | DocHit)[] }) {
+  return (
+    <ul className="hits">
+      {hits.map((h) => (
+        <li key={"base" in h ? h.base : h.sid}>
+          {"base" in h ? (
+            <>
+              <HitLink href={`/law/${encodeURIComponent(h.base)}`}>{h.base}</HitLink>
+              <span className="sub">{h.authority} · {h.members.length}개 법령</span>
+            </>
+          ) : (
+            <>
+              <HitLink href={`/doc/${tab}/${h.sid}`}>{h.name}</HitLink>
+              <span className="sub">{h.kind}{h.kind && h.authority && " · "}{h.authority}</span>
+            </>
+          )}
+          <span className="sub dates">
+            {h.promulgated && <>{tab === "admrul" ? "발령" : "공포"} {h.promulgated}</>}
+            {h.promulgated && h.effective && " · "}
+            {h.effective && <>시행 {h.effective}</>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function Home({ searchParams }: { searchParams: Promise<Partial<Params>> }) {
   const sp = await searchParams;
   const q = one(sp.q).trim();
@@ -62,22 +93,40 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const tParam = one(sp.t);
   const asked = TABS.some(([k]) => k === tParam) ? (tParam as Tab) : null;
   const n = Math.max(PAGE, Math.floor(Number(one(sp.n)) / PAGE) * PAGE || PAGE);
-  // 종류 거르기는 고른 탭에만 적용한다. 탭을 고르지 않았으면 법령, 법령이 없으면 결과가 있는 첫 탭
+  // 종류 거르기는 고른 탭에만 적용한다
   const f = (k: Tab) => (asked ?? "law") === k;
   const [all, pending, adm, ord] = active
     ? await Promise.all([searchSystems(q, sort, orgs), searchPending(q, orgs),
         searchDocs(q, "admrul", sort, f("admrul") ? kind : "", orgs, n),
         searchDocs(q, "ordin", sort, f("ordin") ? kind : "", orgs, n)])
     : [[], [], EMPTY, EMPTY];
-  const t: Tab = asked ?? (all.length || !active ? "law" : adm.all ? "admrul" : ord.all ? "ordin" : "law");
-  const doc = t === "admrul" ? adm : t === "ordin" ? ord : null;
+  // 탭 숫자는 검색어의 단어가 모두 든 건수. 탭을 고르지 않았으면 법령, 법령이 없으면 결과가 있는 첫 탭을 연다
   const counts: Record<Tab, number> = { law: all.length, admrul: adm.all, ordin: ord.all };
-  const hits = all.slice(0, n);
-  const shown = doc ? doc.hits.length : hits.length, total = doc ? doc.total : all.length;
+  let t: Tab = asked ?? TABS.find(([k]) => counts[k])?.[0] ?? "law";
+  const front = (k: Tab) => (k === "law" ? { total: all.length, hits: all.slice(0, n) } : k === "admrul" ? adm : ord);
+  // 단어가 일부만 든 목록은 모두 든 목록이 끝난 뒤에만 찾는다(DB 부하). 더 있는지 알려고 하나 더 가져온다
+  const partial = async (k: Tab): Promise<(SystemHit | DocHit)[]> => {
+    const { total, hits } = front(k);
+    if (!q || total > n) return [];
+    const limit = n - hits.length + 1;
+    return k === "law" ? (await searchSystemsPartial(q, sort, orgs, all)).slice(0, limit)
+      : searchDocsPartial(q, k, sort, f(k) ? kind : "", orgs, limit);
+  };
+  let rest = await partial(t);
+  // 모두 든 결과가 어느 탭에도 없으면 일부만 든 결과가 있는 첫 탭을 연다
+  if (!asked && !counts[t]) for (const k of ["admrul", "ordin"] as const) {
+    if (rest.length) break;
+    const r = await partial(k);
+    if (r.length) { t = k; rest = r; }
+  }
+  const doc = t === "admrul" ? adm : t === "ordin" ? ord : null;
+  const { total, hits } = front(t);
+  const shown = hits.length, some = rest.slice(0, n - shown);
   const keep = { ...(q && { q }), ...(orgs && { g, a1, ...(a2 && { a2 }) }) };
-  const more = new URLSearchParams({ ...keep, ...(t !== "law" && { t }), ...(sort !== "rel" && { sort }), ...(kind && t !== "law" && { kind }),
+  const more = new URLSearchParams({ ...keep, t, ...(sort !== "rel" && { sort }), ...(kind && t !== "law" && { kind }),
     n: String(n + PAGE) });
-  const tabHref = (k: Tab) => `/?${new URLSearchParams({ ...keep, ...(k !== "law" && { t: k }) })}`;
+  // 법령 탭도 주소에 적는다. 적지 않으면 법령이 0건일 때 눌러도 다른 탭이 열린다
+  const tabHref = (k: Tab) => `/?${new URLSearchParams({ ...keep, t: k })}`;
   const tabName = TABS.find(([k]) => k === t)![1];
   const what = [scope && `${scope} 소관`, q && `“${q}”`].filter(Boolean).join(" ");
   return (
@@ -137,50 +186,29 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
               <span>{total ? `전체 ${total.toLocaleString()}${t === "law" ? "개 체계" : "건"} 중 1~${shown}` : "0개"}</span>
             </h2>
             {t === "law"
-              ? <SearchOptions base={{ ...keep }} sort={sort} />
+              ? <SearchOptions base={{ ...keep, t }} sort={sort} />
               : <SearchOptions base={{ ...keep, t }} sort={sort} kind={kind} kinds={doc!.kinds} />}
           </div>
         )}
         {active && !shown && (
           <p className="hint">
-            {scope ? `${scope} 소관 ` : ""}{q ? `“${q}”이(가) 들어간 ` : ""}현행 {tabName}이(가) 없습니다.
+            {scope ? `${scope} 소관 ` : ""}{q ? (some.length ? `“${q}”의 단어가 모두 들어간 ` : `“${q}”이(가) 들어간 `) : ""}현행 {tabName}이(가) 없습니다.
             {scope && t === "ordin" && g === "c" ? " 자치법규는 지자체를 고르면 볼 수 있습니다." : ""}
             {scope && t !== "ordin" && g === "l" ? " 지자체 소관 문서는 자치법규 탭에 있습니다." : ""}
           </p>
         )}
-        {!doc && hits.length > 0 && (
-          <ul className="hits">
-            {hits.map((h) => (
-              <li key={h.base}>
-                <HitLink href={`/law/${encodeURIComponent(h.base)}`}>{h.base}</HitLink>
-                <span className="sub">{h.authority} · {h.members.length}개 법령</span>
-                <span className="sub dates">
-                  {h.promulgated && <>공포 {h.promulgated}</>}
-                  {h.promulgated && h.effective && " · "}
-                  {h.effective && <>시행 {h.effective}</>}
-                </span>
-              </li>
-            ))}
-          </ul>
+        {shown > 0 && <Hits tab={t} hits={hits} />}
+        {some.length > 0 && (
+          <>
+            <h3 className="part-title">일부 단어만 들어간 {tabName} <span>{sort === "rel" ? "많이 맞는 이름부터" : SORTS[sort]}</span></h3>
+            <Hits tab={t} hits={some} />
+          </>
         )}
-        {doc && doc.hits.length > 0 && (
-          <ul className="hits">
-            {doc.hits.map((h) => (
-              <li key={h.sid}>
-                <HitLink href={`/doc/${t}/${h.sid}`}>{h.name}</HitLink>
-                <span className="sub">{h.kind}{h.kind && h.authority && " · "}{h.authority}</span>
-                <span className="sub dates">
-                  {h.promulgated && <>{t === "admrul" ? "발령" : "공포"} {h.promulgated}</>}
-                  {h.promulgated && h.effective && " · "}
-                  {h.effective && <>시행 {h.effective}</>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {total > shown && (
+        {(total > shown || rest.length > some.length) && (
           <p className="more">
-            <Link href={`/?${more}`} scroll={false} className="btn">더 보기 ({(total - shown).toLocaleString()}개 남음)</Link>
+            <Link href={`/?${more}`} scroll={false} className="btn">
+              더 보기{total > shown && ` (${(total - shown).toLocaleString()}개 남음)`}
+            </Link>
           </p>
         )}
         {t === "law" && pending.length > 0 && (

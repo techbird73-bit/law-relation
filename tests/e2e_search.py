@@ -3,6 +3,7 @@
 import argparse
 import html
 import json
+import os
 import random
 import re
 import sys
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import lawapi  # noqa: E402
 
-BASE = "http://localhost:3457"
+BASE = os.environ.get("E2E_BASE", "http://localhost:3457")
 PAGE = 60
 PARENTS = json.loads((ROOT / "web" / "lib" / "orgParents.json").read_text(encoding="utf-8"))
 SRC = ("law", "admrul", "ordin")
@@ -39,6 +40,20 @@ def split_local(a):
     return a, "본청"
 
 
+DOT = r"[·ㆍ‧․･・•˙]"
+
+
+def words_of(q):
+    """검색어의 단어별 정규식(대소문자·가운뎃점 종류 무시). 점만 있는 단어는 뺀다"""
+    ws = dict.fromkeys(w for w in q.lower().split() if re.sub(DOT, "", w))
+    return [re.compile("".join("." if re.match(DOT, ch) else re.escape(ch) for ch in w), re.S) for w in ws][:8]
+
+
+def hits_of(ws, name, short=""):
+    ns = [x.replace(" ", "").lower() for x in (name, short or "")]
+    return sum(any(w.search(x) for x in ns) for w in ws)
+
+
 class Truth:
     def __init__(self, rows):
         self.rows = rows  # (source, name, short, authority, kind, sid)
@@ -52,25 +67,25 @@ class Truth:
             return {a2} if a2 else {a for a in self.central_auth if PARENTS.get(a, a) == a1}
         return {a for a in self.local_auth if split_local(a)[0] == a1 and (not a2 or split_local(a)[1] == a2)}
 
-    def count(self, q, g="", a1="", a2="", kind=""):
+    def names(self, q, g="", a1="", a2="", kind=""):
+        """탭별 (단어가 모두 든 이름, 일부만 든 이름). 법령은 체계 이름이고 앞에 나온 체계는 뒤에서 뺀다"""
         sc = self.scope(g, a1, a2)
-        key = re.sub(r"\s+", "", q)
-        if not key and sc is None:
-            return {s: 0 for s in SRC}
-        out = Counter()
-        systems = set()
+        ws = words_of(q)
+        full, part = {s: [] for s in SRC}, {s: [] for s in SRC}
+        if not ws and sc is None:
+            return full, part
         for src, name, short, auth, k, sid in self.rows:
-            if sc is not None and auth not in sc:
+            if sc is not None and auth not in sc or src != "law" and kind and k != kind:
                 continue
-            nm = name.replace(" ", "")
-            if key and key not in nm and not (src == "law" and key in (short or "").replace(" ", "")):
-                continue
-            if src == "law":
-                systems.add(base_name(name))
-            elif not kind or k == kind:
-                out[src] += 1
-        out["law"] = len(systems)
-        return {s: out[s] for s in SRC}
+            h = hits_of(ws, name, short if src == "law" else "")
+            if h == len(ws) or h:
+                (full if h == len(ws) else part)[src].append(base_name(name) if src == "law" else name)
+        full["law"] = set(full["law"])
+        part["law"] = set(part["law"]) - full["law"]
+        return full, part
+
+    def count(self, q, g="", a1="", a2="", kind=""):
+        return {s: len(v) for s, v in self.names(q, g, a1, a2, kind)[0].items()}
 
 
 # ── 화면 읽기 ───────────────────────────────────────────────────────────
@@ -92,16 +107,16 @@ def parse(page):
     for label, n in re.findall(r'<a [^>]*><b>(법령|행정규칙|자치법규)</b> <span class="n">([\d,]+)</span>', page):
         tabs[{"법령": "law", "행정규칙": "admrul", "자치법규": "ordin"}[label]] = int(n.replace(",", ""))
     cur = re.search(r'<a [^>]*aria-current="page"[^>]*><b>(법령|행정규칙|자치법규)</b>', page)
-    hits = []
-    ul = re.search(r'<ul class="hits">(.*?)</ul>', page, re.S)
-    if ul:
+    hits, some = [], []
+    cut = page.find('<h3 class="part-title">')  # 이 제목 뒤는 단어가 일부만 든 목록
+    for ul in re.finditer(r'<ul class="hits">(.*?)</ul>', page, re.S):
         for li in re.findall(r"<li>(.*?)</li>", ul.group(1), re.S):
             a = re.search(r'<a href="([^"]+)"[^>]*>(.*?)</a>', li, re.S)
             subs = [text(x) for x in re.findall(r'<span class="sub">(.*?)</span>', li, re.S)]
-            hits.append((html.unescape(a.group(1)), text(a.group(2)), subs[0] if subs else ""))
+            (some if 0 <= cut < ul.start() else hits).append((html.unescape(a.group(1)), text(a.group(2)), subs[0] if subs else ""))
     h2 = re.search(r'<h2 class="sec-title">(.*?)</h2>', page, re.S)
-    return {"tabs": tabs, "cur": cur.group(1) if cur else None, "hits": hits, "title": text(h2.group(1)) if h2 else "",
-            "more": "더 보기" in page, "hint": [text(x) for x in re.findall(r'<p class="hint">(.*?)</p>', page, re.S)]}
+    return {"tabs": tabs, "cur": cur.group(1) if cur else None, "hits": hits, "some": some, "title": text(h2.group(1)) if h2 else "",
+            "more": '<p class="more">' in page, "hint": [text(x) for x in re.findall(r'<p class="hint">(.*?)</p>', page, re.S)]}
 
 
 def url_of(**p):
@@ -155,6 +170,15 @@ def make_cases(truth, rng):
         dict(why="탭 지정", g="c", a1="국토교통부", t="admrul"), dict(why="더 보기 120", g="l", a1="부산광역시", n="120"),
         dict(why="더 보기 180", q="조례", t="ordin", n="180"),
     ]
+    # 띄어 쓴 단어(모두 든 것 먼저, 일부만 든 것 뒤) · 가운뎃점 · 대소문자
+    cases += [dict(why="여러 단어", q=q) for q in [
+        "서울 주차장 조례", "개인정보 시행령", "보호법 개인정보", "개인정보 보호법", "주민 등록", "인공지능 기본법",
+        "표시·광고", "표시ㆍ광고 공정화", "ai", "AI 조례", "김영란법", "없는말임 주차장", "없는말임 조례규칙심의회"]]
+    cases += [
+        dict(why="여러 단어·법령 탭 지정", q="서울 주차장 조례", t="law"), dict(why="여러 단어·행정규칙 탭", q="서울 주차장 조례", t="admrul"),
+        dict(why="여러 단어·더 보기", q="서울 주차장 조례", t="ordin", n="120"), dict(why="여러 단어·정렬", q="서울 주차장 조례", t="ordin", n="120", sort="prom"),
+        dict(why="여러 단어·종류", q="서울 주차장 조례", t="ordin", kind="규칙"), dict(why="여러 단어·기관", q="주차장 조례", g="l", a1="부산광역시"),
+    ]
     return cases
 
 
@@ -166,7 +190,9 @@ def check_case(truth, c):
     if st != 200:
         return url, sec, [f"HTTP {st}"], None
     got = parse(page)
-    exp = truth.count(p["q"], p["g"], p["a1"], p["a2"])
+    scope = (p["q"], p["g"], p["a1"], p["a2"])
+    full, part = truth.names(*scope)
+    exp = {s: len(full[s]) for s in SRC}
     active = bool(p["q"].strip() or truth.scope(p["g"], p["a1"], p["a2"]) is not None)
     if not active:
         if got["tabs"]:
@@ -177,24 +203,34 @@ def check_case(truth, c):
             errs.append(f"{s} 탭 {got['tabs'].get(s)} ≠ 정답 {exp[s]}")
     # 보이는 탭과 그 결과
     tab = {"법령": "law", "행정규칙": "admrul", "자치법규": "ordin"}.get(got["cur"])
-    want_tab = p["t"] or ("law" if exp["law"] or not any(exp.values()) else "admrul" if exp["admrul"] else "ordin")
+    want_tab = p["t"] or next((s for s in SRC if exp[s]), None) or next((s for s in SRC if part[s]), "law")
     if tab != want_tab:
         errs.append(f"보이는 탭 {tab} ≠ 기대 {want_tab}")
     total = exp[tab] if tab else 0
     if tab and tab != "law" and p["kind"]:
-        total = truth.count(p["q"], p["g"], p["a1"], p["a2"], p["kind"])[tab]
+        full, part = truth.names(*scope, p["kind"])
+        total = len(full[tab])
     n = max(PAGE, (int(p["n"] or PAGE) // PAGE) * PAGE)
     if len(got["hits"]) != min(total, n):
         errs.append(f"목록 {len(got['hits'])}건 ≠ 기대 {min(total, n)}")
-    if got["more"] != (total > n):
-        errs.append(f"더 보기 버튼 {got['more']} ≠ 기대 {total > n}")
+    # 뒤 목록은 앞 목록이 한 화면을 못 채울 때만 나온다
+    left = len(part[tab]) if tab and total <= n else 0
+    if len(got["some"]) != min(left, n - min(total, n)):
+        errs.append(f"일부 단어 목록 {len(got['some'])}건 ≠ 기대 {min(left, n - min(total, n))}")
+    if got["more"] != (total + left > n):
+        errs.append(f"더 보기 버튼 {got['more']} ≠ 기대 {total + left > n}")
     sc = truth.scope(p["g"], p["a1"], p["a2"])
-    key = re.sub(r"\s+", "", p["q"])
+    ws = words_of(p["q"])
+    rank = [hits_of(ws, name) for _, name, _ in got["some"]]
+    if tab != "law" and not p["sort"] and rank != sorted(rank, reverse=True):
+        errs.append("일부 단어 목록이 많이 맞은 순이 아님")
+    if tab != "law" and any(not 0 < r < len(ws) for r in rank):
+        errs.append("일부 단어 목록에 맞지 않는 이름")
     for href, name, sub in got["hits"]:
         auth = sub.split(" · ")[-1].split(" · ")[0] if tab != "law" else sub.split(" · ")[0]
         if sc is not None and tab != "law" and auth not in sc:
             errs.append(f"범위 밖 기관 {auth}: {name}"); break
-        if key and tab != "law" and key not in name.replace(" ", ""):
+        if tab != "law" and hits_of(ws, name) != len(ws):
             errs.append(f"검색어가 없는 이름: {name}"); break
         if p["kind"] and tab != "law" and not sub.startswith(p["kind"]):
             errs.append(f"종류가 다름: {name} ({sub})"); break
