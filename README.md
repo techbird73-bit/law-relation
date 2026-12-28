@@ -4,7 +4,7 @@
 
 - 서비스: **https://kor-lawweave.app** (설치 없이 브라우저에서 바로 써 볼 수 있습니다. Chrome·Edge, PC 화면 권장)
 - 바로 보기: [전자정부법 제42조 관계도](https://kor-lawweave.app/law/%EC%A0%84%EC%9E%90%EC%A0%95%EB%B6%80%EB%B2%95#%EC%A0%9C42%EC%A1%B0) · [주민등록법 관계도](https://kor-lawweave.app/law/%EC%A3%BC%EB%AF%BC%EB%93%B1%EB%A1%9D%EB%B2%95) · [지방자치법 관계도](https://kor-lawweave.app/law/%EC%A7%80%EB%B0%A9%EC%9E%90%EC%B9%98%EB%B2%95)
-- 처음 쓰는 분: [로위브 소개 PDF 12쪽](https://kor-lawweave.app/intro.pdf) · 사용자 매뉴얼: [PDF 85쪽](https://kor-lawweave.app/manual.pdf) · 대회 제출 작품설명: [docs/작품설명.md](docs/작품설명.md)
+- 처음 쓰는 분: [로위브 소개 PDF 12쪽](https://kor-lawweave.app/intro.pdf) · 사용자 매뉴얼: [PDF 86쪽](https://kor-lawweave.app/manual.pdf) · 대회 제출 작품설명: [docs/작품설명.md](docs/작품설명.md)
 
 ![조문 중심 관계도](docs/screenshots/article-focus.jpg)
 
@@ -87,7 +87,7 @@
 
 **일부러 깨뜨려 봄**
 
-- 단위 테스트 **292개**(파이프라인 170, 웹 122)를 고칠 때마다 돌립니다. 매일 갱신도 단위 테스트를 먼저 통과해야 돕니다.
+- 단위 테스트 **296개**(파이프라인 170, 웹 126)를 고칠 때마다 돌립니다. 매일 갱신도 단위 테스트를 먼저 통과해야 돕니다.
 - 검색·관계도 실제 데이터 125개 시나리오와 이상한 입력 20개를 3번 반복해 실패 0(검색 평균 0.4초, 관계도 0.3초, [tests/e2e_search.py](tests/e2e_search.py)).
 - 법령 전체 개정안은 실제 법령 1,512개(조문 60,300개)로 서식을 만들고 다시 읽는 시험에서 처음 나온 실패 22건의 원인 다섯 가지를 모두 고쳐 0건. 한글 프로그램으로 민법 서식(142쪽)을 실제로 고쳐 저장한 파일도 기대와 정확히 맞았고, 무작위 법령 155개에 465번 분석을 보내 서버 오류 0.
 
@@ -146,7 +146,7 @@ cp .env.example .env
 pip install -r requirements.txt
 python -m unittest discover -s tests
 
-# 3) 웹 단위 테스트(122개)와 개발 서버 (http://localhost:3457)
+# 3) 웹 단위 테스트(126개)와 개발 서버 (http://localhost:3457)
 cd web
 npm install
 npm test

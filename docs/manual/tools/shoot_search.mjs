@@ -80,6 +80,13 @@ try {
   await p.shot("shots/04_search_law.png", await resultBand(7));
   await p.unmark();
 
+  // 여러 단어로 찾기(12-28 추가): 모두 든 결과 → 점선 → 일부만 든 결과
+  await p.goto(B + "/?q=" + encodeURIComponent("개인정보 보호법"));
+  await toTabs();
+  await p.mark([box(await R(".src-tabs"), 1, 2), box(await R(".hits li"), 2), box(await R(".part-title"), 3, 2)]);
+  await p.shot("shots/04b_search_words.png", await resultBand(5));
+  await p.unmark();
+
   for (const [t, f] of [["admrul", "06_search_admrul"], ["ordin", "07_search_ordin"]]) {
     await p.goto(B + `/?q=${encodeURIComponent("주민등록")}&t=${t}`);
     await toTabs();
