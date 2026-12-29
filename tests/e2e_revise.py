@@ -11,7 +11,7 @@ import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-from e2e_search import BASE, PARENTS, get, split_local
+from e2e_search import BASE, PARENTS, get, now_of, split_local
 import lawapi
 
 
@@ -31,12 +31,11 @@ def load():
     return refs, orgs, stale
 
 
-def scope_of(source, a):
-    """(구분, 상위, 하위)"""
+def scopes_of(source, a):
+    """[(구분, 상위, 하위)]. 옛 기관 이름은 지금 기관으로 보고, 업무가 나뉘었으면 여럿이다"""
     if source == "ordin":
-        return ("l", *split_local(a))
-    top = PARENTS.get(a, a)
-    return ("c", top, "" if top == a else a)
+        return [("l", *split_local(n)) for n in now_of(a)]
+    return [("c", PARENTS.get(n, n), n if n in PARENTS else "") for n in now_of(a)]
 
 
 def page(**p):
@@ -59,12 +58,12 @@ def main():
     refs, orgs, stale = load()
     tree = {}
     for s, a in orgs:
-        g, top, sub = scope_of(s, a)
-        tree.setdefault((g, top), set()).add(sub)
+        for g, top, sub in scopes_of(s, a):
+            tree.setdefault((g, top), set()).add(sub)
     by = {}
     for r in refs:
-        g, top, sub = scope_of(r[0], r[3] or "")
-        by.setdefault((g, top), []).append((sub, r))
+        for g, top, sub in scopes_of(r[0], r[3] or ""):
+            by.setdefault((g, top), []).append((sub, r))
     lost = [r for r in refs if not r[3]]
     print(f"목록 {len(refs):,}곳, 기관 {len(tree)}곳(상위), 소관이 빈 줄 {len(lost)}, 현행이 아닌 문서 {stale}")
     if stale:

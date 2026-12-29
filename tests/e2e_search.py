@@ -22,6 +22,7 @@ import lawapi  # noqa: E402
 BASE = os.environ.get("E2E_BASE", "http://localhost:3457")
 PAGE = 60
 PARENTS = json.loads((ROOT / "web" / "lib" / "orgParents.json").read_text(encoding="utf-8"))
+SUCCESSORS = json.loads((ROOT / "web" / "lib" / "orgSuccessors.json").read_text(encoding="utf-8"))  # 옛 기관 → 지금 기관
 SRC = ("law", "admrul", "ordin")
 
 
@@ -35,9 +36,13 @@ def split_local(a):
         w, s = a.split(" ", 1)
         return w, s
     if a.endswith("교육청"):
-        w = a[:-3]
-        return {"제주도": "제주특별자치도"}.get(w, w), "교육청"
+        return a[:-3], "교육청"
     return a, "본청"
+
+
+def now_of(a):
+    """문서에 적힌 소관 이름의 지금 기관(업무가 나뉘었으면 여럿)"""
+    return SUCCESSORS.get(a, [a])
 
 
 DOT = r"[·ㆍ‧․･・•˙]"
@@ -64,8 +69,8 @@ class Truth:
         if not a1 or g not in ("c", "l"):
             return None
         if g == "c":
-            return {a2} if a2 else {a for a in self.central_auth if PARENTS.get(a, a) == a1}
-        return {a for a in self.local_auth if split_local(a)[0] == a1 and (not a2 or split_local(a)[1] == a2)}
+            return {a for a in self.central_auth for n in now_of(a) if (n == a2 if a2 else PARENTS.get(n, n) == a1)}
+        return {a for a in self.local_auth for n in now_of(a) if split_local(n)[0] == a1 and (not a2 or split_local(n)[1] == a2)}
 
     def names(self, q, g="", a1="", a2="", kind=""):
         """탭별 (단어가 모두 든 이름, 일부만 든 이름). 법령은 체계 이름이고 앞에 나온 체계는 뒤에서 뺀다"""
@@ -126,10 +131,11 @@ def url_of(**p):
 # ── 시험 묶음 만들기 ──────────────────────────────────────────────────────
 def make_cases(truth, rng):
     cases = []
-    tops = sorted({PARENTS.get(a, a) for a in truth.central_auth})
-    subs = sorted(a for a in truth.central_auth if a in PARENTS)
-    wides = sorted({split_local(a)[0] for a in truth.local_auth})
-    locals_ = sorted(truth.local_auth)
+    central = {n for a in truth.central_auth for n in now_of(a)}
+    tops = sorted({PARENTS.get(a, a) for a in central})
+    subs = sorted(a for a in central if a in PARENTS)
+    locals_ = sorted({n for a in truth.local_auth for n in now_of(a)})
+    wides = sorted({split_local(a)[0] for a in locals_})
     names = [r for r in truth.rows]
     for a1 in rng.sample(tops, 18):
         cases.append(dict(why="중앙 부처만", g="c", a1=a1))
@@ -155,9 +161,10 @@ def make_cases(truth, rng):
         q = w[: rng.randint(2, min(len(w), 6))]
         c = dict(why="실제 이름 검색어", q=q)
         if i % 3 == 1 and src != "ordin":
-            c.update(why="검색어+그 문서의 부처", g="c", a1=PARENTS.get(auth, auth))
+            n = now_of(auth)[0]
+            c.update(why="검색어+그 문서의 부처", g="c", a1=PARENTS.get(n, n))
         elif i % 3 == 2 and src == "ordin":
-            ww, ss = split_local(auth)
+            ww, ss = split_local(now_of(auth)[0])
             c.update(why="검색어+그 문서의 지자체", g="l", a1=ww, a2=ss if i % 2 else "")
         cases.append(c)
     for q in ["주차장", "개인정보", "보조금", "위원회", "수수료", "도시계획", "감리", "시행령", "민원", "정보통신망법", "조례", "규칙"]:
