@@ -71,6 +71,13 @@ class ArticleFormTest(unittest.TestCase):
         h = self.by_key["000302"]["구조"][0]
         self.assertEqual((h["항"], h["줄"], h["호"][0]["줄"]), (None, None, 1))
 
+    def test_date_in_authority_uses_department(self):
+        x = ARTICLES.replace("<소관부처명>국립재활원</소관부처명>",
+                             "<소관부처명>2026-03-03</소관부처명><상위부처명>해양수산부</상위부처명><담당부서기관명>동해어업관리단(운영지원과)</담당부서기관명>")
+        self.assertEqual(parse_admrul.parse_admrul(x)["law"]["소관부처"], "동해어업관리단")
+        self.assertEqual(parse_admrul.parse_admrul(x.replace("동해어업관리단(운영지원과)", ""))["law"]["소관부처"], "해양수산부")
+        self.assertEqual(self.r["law"]["소관부처"], "국립재활원")
+
     def test_image_tags_removed(self):
         self.assertNotIn("img", self.by_key["000302"]["본문"])
 

@@ -171,13 +171,22 @@ def _next_number(kind, line: str, expected: int) -> bool:
     return int(re.match(r"\d+", line).group(0)) == expected
 
 
+def authority(info) -> str:
+    """소관부처명. 원본에 기관 대신 날짜가 적힌 문서가 있어(2026-12-29 실측 2건: "2026-03-03", "2026-04-30") 그때는 담당부서의 기관 이름을 쓴다."""
+    name = _text(info, "소관부처명")
+    if re.fullmatch(r"[\d.\-\s]+", name):
+        # "동해어업관리단(운영지원과)" → "동해어업관리단"
+        return _text(info, "담당부서기관명").split("(")[0].strip() or _text(info, "상위부처명")
+    return name
+
+
 def parse_admrul(xml_text: str) -> dict:
     root = ET.fromstring(xml_text)
     info = root.find("행정규칙기본정보")
     form = _text(info, "조문형식여부")
     law = {
         "법령ID": _text(info, "행정규칙ID"), "법령명": _text(info, "행정규칙명"), "약칭": "",
-        "법종구분": _text(info, "행정규칙종류"), "소관부처": _text(info, "소관부처명"),
+        "법종구분": _text(info, "행정규칙종류"), "소관부처": authority(info),
         "소관부처코드": _text(info, "소관부처코드"), "공포일자": _text(info, "발령일자"),
         "시행일자": _text(info, "시행일자"), "제개정구분": _text(info, "제개정구분명"),
         "발령번호": _text(info, "발령번호"), "조문형식": form, "현행여부": _text(info, "현행여부"),
