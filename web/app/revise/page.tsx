@@ -58,7 +58,7 @@ export default async function RevisePage({ searchParams }: { searchParams: Promi
           central={tree.central} local={tree.local} types={CENTRAL_TYPES} />
         <dl className="nums" aria-label={`${scope} 합계`}>
           <div><dt>{scope} 옛 이름이 남은 문서</dt><dd>{total.docs.toLocaleString()}건</dd></div>
-          <div><dt>확인할 곳</dt><dd>{total.refs.toLocaleString()}곳</dd></div>
+          <div><dt>{total.docs.toLocaleString()}건 문서 안에서 확인할 조문·별표</dt><dd>{total.refs.toLocaleString()}곳</dd></div>
           <div className="hot"><dt>이름이 바뀐 뒤 개정했는데도 남은 문서</dt><dd>{total.after.toLocaleString()}건</dd></div>
         </dl>
         <p className="revise-note">옛 이름은 대개 새 이름으로 읽히므로 모두 잘못은 아닙니다. 조문 번호나 제도가 함께 바뀌었을 수 있으니, 고치기 전에 새 법령의 조문을 확인하세요.</p>
