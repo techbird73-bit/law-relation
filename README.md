@@ -4,7 +4,7 @@
 
 - 서비스: **https://kor-lawweave.app** (설치 없이 브라우저에서 바로 써 볼 수 있습니다. Chrome·Edge, PC 화면 권장)
 - 바로 보기: [전자정부법 제42조 관계도](https://kor-lawweave.app/law/%EC%A0%84%EC%9E%90%EC%A0%95%EB%B6%80%EB%B2%95#%EC%A0%9C42%EC%A1%B0) · [주민등록법 관계도](https://kor-lawweave.app/law/%EC%A3%BC%EB%AF%BC%EB%93%B1%EB%A1%9D%EB%B2%95) · [지방자치법 관계도](https://kor-lawweave.app/law/%EC%A7%80%EB%B0%A9%EC%9E%90%EC%B9%98%EB%B2%95)
-- 처음 쓰는 분: [로위브 소개 PDF 12쪽](https://kor-lawweave.app/intro.pdf) · 사용자 매뉴얼: [PDF 86쪽](https://kor-lawweave.app/manual.pdf) · 대회 제출 작품설명: [docs/작품설명.md](docs/작품설명.md)
+- 처음 쓰는 분: [로위브 소개 PDF 12쪽](https://kor-lawweave.app/intro.pdf) · 사용자 매뉴얼: [PDF 88쪽](https://kor-lawweave.app/manual.pdf) · 대회 제출 작품설명: [docs/작품설명.md](docs/작품설명.md)
 
 ![조문 중심 관계도](docs/screenshots/article-focus.jpg)
 
@@ -39,7 +39,8 @@
 | **1. 관계 지도** | 법률·시행령·시행규칙을 한 체계로 묶고, 조문마다 기대는 조문(왼쪽)과 영향받는 조문(오른쪽)을 마인드맵으로 그림. 상자를 누르면 근거 문장과 AI 판단 근거 | [web/lib/graph.ts](web/lib/graph.ts)(관계 조회), [web/lib/mindmap.ts](web/lib/mindmap.ts)(그리기·상세), [web/app/law/[name]/GraphView.tsx](web/app/law/%5Bname%5D/GraphView.tsx) |
 | **2. 조문 하나 개정 미리보기** | '개정안 입력'에서 본문을 고치면 0.5초 뒤 인용·위임·특례·개념차용의 생김·사라짐·점검을 관계도에 겹쳐 표시. 'AI로 더 보기'는 새로 쓴 용어를 판정하고 함께 고칠 조문을 요약 | [web/lib/amendDiff.ts](web/lib/amendDiff.ts)(비교), [web/lib/citeExtract.ts](web/lib/citeExtract.ts)·[web/lib/citeResolve.ts](web/lib/citeResolve.ts)(인용 읽기), [web/app/law/[name]/AmendPanel.tsx](web/app/law/%5Bname%5D/AmendPanel.tsx), [web/lib/amendAi.ts](web/lib/amendAi.ts) |
 | **3. 법령 전체 개정안 분석** | 현행 조문이 채워진 서식(엑셀·한글 HWPX)을 고쳐 올리면 조문을 유지·이동·변경·신설·삭제로 분류하고, 다른 법령이 이 법령을 가리키는 관계를 모두 맞대어 '번호 고침·근거 상실·점검'으로 묶음. 결과는 엑셀 세 시트. 파일은 브라우저 안에서만 읽고 서버에 저장하지 않음 | [web/lib/amendLawFile.ts](web/lib/amendLawFile.ts)(서식 읽기·검사), [web/lib/amendLawDiff.ts](web/lib/amendLawDiff.ts)(분석), [web/lib/amendLaw.ts](web/lib/amendLaw.ts)·[web/app/api/amend/law/route.ts](web/app/api/amend/law/route.ts)(서버), [web/lib/amendLawResult.ts](web/lib/amendLawResult.ts)(결과 엑셀), [web/app/amend/[name]/AmendLawView.tsx](web/app/amend/%5Bname%5D/AmendLawView.tsx) |
-| **4. 바로 일에 쓰는 결과물** | 연관법령카드(엑셀), 관계도 PNG·PDF, 옛 이름 인용 정비 목록, 시행예정 조문 표시, 최근 공포 법령, 조문 주소 공유(예: `/law/전자정부법#제42조`) | [web/lib/card.ts](web/lib/card.ts), [web/lib/graphExport.ts](web/lib/graphExport.ts), [web/lib/recentLaws.ts](web/lib/recentLaws.ts) |
+| **4. 기관별 정비 목록** | 소관기관을 고르면 이름이 바뀐 법령을 아직 옛 이름으로 적은 조문을 문서별로 모아 보여 주고 엑셀로 내려받음(`/revise`). 약칭만 쓴 곳과 '종전의 「○○법」'은 빼고 조문 단위로 합쳐 7,742개 문서 10,896곳(2026-12-29). 매일 갱신 때 다시 만듦 | [pipeline/old_names.py](pipeline/old_names.py)(목록 만들기), [web/app/revise/page.tsx](web/app/revise/page.tsx), [web/lib/reviseRows.ts](web/lib/reviseRows.ts) |
+| **5. 바로 일에 쓰는 결과물** | 연관법령카드(엑셀), 관계도 PNG·PDF, 시행예정 조문 표시, 최근 공포 법령, 조문 주소 공유(예: `/law/전자정부법#제42조`) | [web/lib/card.ts](web/lib/card.ts), [web/lib/graphExport.ts](web/lib/graphExport.ts), [web/lib/recentLaws.ts](web/lib/recentLaws.ts) |
 
 ![관계의 근거 문장](docs/screenshots/detail-reasons.jpg)
 
@@ -87,7 +88,7 @@
 
 **일부러 깨뜨려 봄**
 
-- 단위 테스트 **296개**(파이프라인 170, 웹 126)를 고칠 때마다 돌립니다. 매일 갱신도 단위 테스트를 먼저 통과해야 돕니다.
+- 단위 테스트 **312개**(파이프라인 181, 웹 131)를 고칠 때마다 돌립니다. 매일 갱신도 단위 테스트를 먼저 통과해야 돕니다.
 - 검색·관계도 실제 데이터 125개 시나리오와 이상한 입력 20개를 3번 반복해 실패 0(검색 평균 0.4초, 관계도 0.3초, [tests/e2e_search.py](tests/e2e_search.py)).
 - 법령 전체 개정안은 실제 법령 1,512개(조문 60,300개)로 서식을 만들고 다시 읽는 시험에서 처음 나온 실패 22건의 원인 다섯 가지를 모두 고쳐 0건. 한글 프로그램으로 민법 서식(142쪽)을 실제로 고쳐 저장한 파일도 기대와 정확히 맞았고, 무작위 법령 155개에 465번 분석을 보내 서버 오류 0.
 
@@ -129,7 +130,7 @@
 | `db/schema.sql` | DB 구조 |
 | `web/` | Next.js 화면과 API. 관계도 `web/lib/mindmap.ts`, 검색 `web/lib/search.ts`, 개정안 분석 `web/lib/amend*.ts` |
 | `web/scripts/` | 실제 데이터 검증 스크립트(`verify_amend_law.ts` 등) |
-| `tests/` | 파이프라인 단위 테스트와 실제 데이터 끝까지 시험(`e2e_search.py`) |
+| `tests/` | 파이프라인 단위 테스트와 실제 데이터 끝까지 시험(`e2e_search.py`, `e2e_revise.py`) |
 | `devset/` | 정답셋 표본 |
 | `docs/` | 작품설명, 설계 문서(`plan.md`, `relation-types.md`, `concept-borrow-design.md` 등), 작업 기록(`context-notes.md`) |
 | `.github/workflows/` | 매일 갱신(`collect-raw.yml`), 아침 감시(`watch.yml`) |
@@ -142,11 +143,11 @@
 # 1) 환경변수: .env.example을 .env로 복사하고 법제처 인증키(LAW_OC)와 DB 연결을 채운다
 cp .env.example .env
 
-# 2) 파이프라인 단위 테스트(170개)
+# 2) 파이프라인 단위 테스트(181개)
 pip install -r requirements.txt
 python -m unittest discover -s tests
 
-# 3) 웹 단위 테스트(126개)와 개발 서버 (http://localhost:3457)
+# 3) 웹 단위 테스트(131개)와 개발 서버 (http://localhost:3457)
 cd web
 npm install
 npm test

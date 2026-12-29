@@ -20,11 +20,11 @@ const resultBand = async (rows = 6) => {
 };
 try {
   await p.goto(B + "/");
-  // 첫 화면: 4 바로 보기 줄, 5 대표 사례 줄(11-25 추가), 6 머리글 소개자료 단추(12-13 추가), 7 매뉴얼 단추(11-30 추가)
+  // 첫 화면: 4 바로 보기 줄, 5 대표 사례 줄(11-25 추가), 6 머리글 소개자료 단추(12-13 추가), 7 매뉴얼 단추(11-30 추가), 8 기관별 정비 입구(12-29 추가)
   const rowOf = (sel) => p.eval(`(() => { const a = [...document.querySelectorAll("${sel} > *")]; const f = a[0].getBoundingClientRect(), l = a.at(-1).getBoundingClientRect(); return { x: f.left, y: Math.min(f.top, l.top), w: l.right - f.left, h: Math.max(f.bottom, l.bottom) - Math.min(f.top, l.top) }; })()`);
-  const ex = await rowOf(".hero-examples:not(.hero-cases)"), cs = await rowOf(".hero-cases");
-  await p.mark([box(await R(".org-pick"), 1), box(await R(".hero-search input"), 2), box(await R(".hero-search button"), 3, 0, "r"), box(ex, 4, 2), box(cs, 5, 2), box(await R(".intro-link"), 6, 0, "l"), box(await R(".manual-link", "사용자 매뉴얼"), 7, 0, "l")]);
-  await p.shot("shots/01_home.png", band(0, cs.y + cs.h + 40));
+  const ex = await rowOf(".hero-examples:not(.hero-cases)"), cs = await rowOf(".hero-cases:not(.hero-revise)"), rv = await rowOf(".hero-revise");
+  await p.mark([box(await R(".org-pick"), 1), box(await R(".hero-search input"), 2), box(await R(".hero-search button"), 3, 0, "r"), box(ex, 4, 2), box(cs, 5, 2), box(await R(".intro-link"), 6, 0, "l"), box(await R(".manual-link", "사용자 매뉴얼"), 7, 0, "l"), box(rv, 8, 2)]);
+  await p.shot("shots/01_home.png", band(0, rv.y + rv.h + 40));
   await p.unmark();
 
   // 첫 화면 아래 최근 공포된 법령(11-24 추가). 위쪽 하루치 정도만 자른다

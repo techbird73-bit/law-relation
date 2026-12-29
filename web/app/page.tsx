@@ -165,7 +165,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           </p>
         )}
         {!active && (
-          <p className="hero-examples hero-cases">
+          <p className="hero-examples hero-cases hero-revise">
             <span>기관별 정비</span>
             <Link href="/revise">옛 법령 이름이 남은 조문 찾기</Link>
           </p>
