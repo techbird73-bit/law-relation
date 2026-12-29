@@ -164,6 +164,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
               <em>특례</em>도로교통법 제6조 → 규제자유특구법</Link>
           </p>
         )}
+        {!active && (
+          <p className="hero-examples hero-cases">
+            <span>기관별 정비</span>
+            <Link href="/revise">옛 법령 이름이 남은 조문 찾기</Link>
+          </p>
+        )}
         </div>
       </section>
       <div className="home-body">

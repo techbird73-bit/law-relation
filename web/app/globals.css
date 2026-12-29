@@ -532,3 +532,40 @@ mark.chg { background: var(--pend-bg); color: inherit; border-radius: 2px; }
 .not-found h1 { font-family: var(--font-head); font-size: 1.6rem; margin: 0 0 12px; }
 .not-found p { color: var(--muted); margin: 8px 0; }
 .not-found .btn { display: inline-block; margin-top: 16px; text-decoration: none; }
+
+/* 정비 화면(/revise): 옛 법령 이름이 남은 조문 */
+.revise h1 { font-family: var(--font-head); font-size: 1.6rem; margin: 24px 0 4px; }
+.revise .lead { color: var(--muted); font-size: 1rem; margin: 0 0 16px; }
+.revise .org-pick select { min-height: 44px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); box-shadow: none; }
+.revise .org-pick select:focus-visible { outline-color: var(--accent); }
+.revise .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 16px 0; }
+.revise .nums div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+.revise .nums dt { font-size: .95rem; }
+.revise .nums dd { margin: 0; font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.revise .nums .hot { background: var(--am-chk-bg); border-color: var(--am-chk); }
+.revise .nums .hot dd { color: var(--pend-ink); }
+.revise-note { background: var(--accent-soft); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; margin: 0; font-size: .95rem; word-break: keep-all; }
+.revise-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 18px 0 0; }
+.revise-bar .btn { font-size: .95rem; padding: 8px 16px; border-radius: 8px; text-decoration: none; }
+.revise-bar .search-opts select { max-width: 320px; }
+.revise-only { cursor: pointer; }
+.revise .sec-title { margin-top: 22px; }
+.revise-doc { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 0 0 12px; }
+.revise-doc h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 1.08rem; margin: 0 0 6px; }
+.revise-doc h3 .sub { margin-left: auto; font-weight: 400; }
+.revise-doc .tag.late { background: var(--pend-bg); color: var(--pend-ink); }
+.revise-doc ul { list-style: none; margin: 0; padding: 0; }
+.revise-doc li { border-top: 1px solid var(--line); }
+.revise-doc summary { display: grid; grid-template-columns: 96px 210px 1fr 104px; gap: 12px; align-items: baseline; padding: 8px 4px; cursor: pointer;
+  list-style: none; word-break: keep-all; overflow-wrap: anywhere; }
+.revise-doc summary::-webkit-details-marker { display: none; }
+.revise-doc summary:hover { background: var(--accent-soft); }
+.revise-doc summary:focus-visible { outline: 2px solid var(--accent); }
+.revise-doc .jo { font-weight: 700; }
+.revise-doc .t, .revise-doc s, .revise-doc .d { color: var(--muted); }
+.revise-doc .d { text-align: right; font-size: .92rem; }
+.revise-doc .d.hot { color: var(--pend-ink); font-weight: 700; }
+.revise-doc .ctx { background: var(--bg); border-radius: 6px; margin: 0 0 8px; padding: 9px 12px; word-break: keep-all; overflow-wrap: anywhere; }
+.revise-doc mark { background: var(--pend-bg); color: inherit; }
+@media (max-width: 720px) { .revise-doc summary { grid-template-columns: 1fr; gap: 0; } .revise-doc .d { text-align: left; } .revise-doc h3 .sub { margin-left: 0; width: 100%; }
+  .revise-bar .search-opts select { max-width: 230px; } }
