@@ -227,15 +227,17 @@ def insert_rows(cur, rows: list[dict], method: str) -> int:
         "left join articles da on da.law_id = dl.id and da.article_key = n.dst_key").rowcount
 
 
-def rule_relations(cur, targets: list[tuple[str, dict]], storage, stats: Counter) -> None:
-    """새 판의 인용·특례, 새 법령 판의 위임(위임법령 원본)·동반개정이력(부칙)을 기존 함수로 계산해 넣는다."""
+def rule_relations(cur, targets: list[tuple[str, dict]], storage, stats: Counter) -> list[dict] | None:
+    """새 판의 인용·특례, 새 법령 판의 위임(위임법령 원본)·동반개정이력(부칙)을 기존 함수로 계산해 넣는다.
+    반환: 읽어 둔 현행 법령 부칙(정비 목록에서 다시 쓴다). 새 판이 없으면 None."""
     import build_coamend
     import build_delegations
     import build_relations
     if not targets:
-        return
+        return None
     import build_aliases
-    build_relations.RENAMED = build_aliases.renamed_from_db(cur)  # 개칭 전 옛 이름으로 인용한 것도 잇는다(7-1)
+    law_docs = build_aliases.law_docs(cur)
+    build_relations.RENAMED = build_aliases.renamed_from_db(cur, law_docs)  # 개칭 전 옛 이름으로 인용한 것도 잇는다(7-1)
     stats["개칭 별칭"] = len(build_relations.RENAMED)
     docs, keysets = catalog(cur)
     unresolved = Counter()
@@ -256,6 +258,7 @@ def rule_relations(cur, targets: list[tuple[str, dict]], storage, stats: Counter
     law_keys = {mst: keys for (s, mst), keys in keysets.items() if s == "law"}
     rows = list(build_coamend.build(docs, stats, targets=[("law", d) for d in laws], keysets=law_keys))
     stats["넣음: 동반개정이력"] += insert_rows(cur, rows, "규칙")
+    return law_docs
 
 
 # ── AI 사용액(월 상한) ──────────────────────────────────────────────────────────────
@@ -457,7 +460,7 @@ def main(stats: Counter):
                                          ([i for s in SOURCES for i in plans[s]["to_history"]],)).rowcount
         log("관계 옮기기·옛 판 지우기 끝")
 
-        rule_relations(cur, targets, storage, stats)
+        law_docs = rule_relations(cur, targets, storage, stats)
         log("규칙 관계 계산 끝")
         if not args.dry_run:
             concept_relations(conn, side, new_ids, stats, args.cap, not args.no_ai)
@@ -498,9 +501,24 @@ def main(stats: Counter):
             overview(stats)
         except Exception as e:  # 현황 집계가 실패해도 갱신은 끝난 것이다
             log(f"현황 집계 실패: {type(e).__name__}")
+        old_name_list(args.list_date, law_docs, stats)
     stats["걸린 초"] = round(time.time() - t0)
     log(f"끝 {time.time() - t0:.0f}s")
     print(json.dumps(dict(stats), ensure_ascii=False, indent=1))
+
+
+def old_name_list(list_date: str, law_docs: list[dict] | None, stats: Counter) -> None:
+    """기관별 정비 대상 목록(옛 이름이 남은 조문)을 다시 만든다. 실패해도 갱신은 끝난 것이고 화면에는 전날 목록이 남는다."""
+    t = time.time()
+    try:
+        import psycopg
+        import old_names
+        with psycopg.connect(lawapi.env("SUPABASE_DB_URL"), connect_timeout=15) as conn:
+            stats["옛 이름이 남은 조문"] = old_names.rebuild(conn, list_date, law_docs)
+        log(f"옛 이름 목록 {stats['옛 이름이 남은 조문']:,}곳 {time.time() - t:.0f}s")
+    except Exception as e:
+        stats["옛 이름 목록 실패"] = 1
+        log(f"옛 이름 목록 실패(전날 목록을 그대로 둔다): {type(e).__name__}")
 
 
 def overview(stats: Counter) -> None:

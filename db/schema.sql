@@ -209,3 +209,32 @@ grant select, insert on usage_events to web_reader;
 grant usage on sequence usage_events_id_seq to web_reader;
 create policy web_reader_read on usage_events for select to web_reader using (true);
 create policy web_reader_write on usage_events for insert to web_reader with check (true);
+
+-- 기관별 정비 대상: 이름이 바뀐 법령을 아직 옛 이름으로 적은 현행 조문(2026-12-29). 매일 갱신 끝에 pipeline/old_names.py가 통째로 다시 만든다.
+-- 만들기가 실패해도 전날 목록이 온전히 남도록 laws·articles를 가리키지 않고 보일 값을 그대로 담는다. 자료 기준일은 job_checkpoints의 old_name_refs 줄.
+-- 되돌리기: drop table old_name_refs; drop index concurrently relations_named_idx;
+create table old_name_refs (
+  source         text not null,
+  source_id      text not null,
+  name           text not null,            -- 옛 이름이 남은 문서
+  kind           text,
+  authority      text,
+  promulgated_at date,                     -- 문서의 최근 공포·발령일
+  article_key    text not null,
+  jo_no          int,
+  jo_branch      int not null default 0,
+  title          text,
+  old_name       text not null,            -- 본문에 적힌 옛 이름
+  new_name       text not null,            -- 현행 법령 이름
+  renamed_at     date,                     -- 이름이 바뀐 날(시행일). 모르면 비움
+  amended_after  boolean not null,         -- 이름이 바뀐 뒤 문서를 개정했는데도 남았는가
+  context        text not null,            -- 앞뒤 원문
+  primary key (source, source_id, article_key, old_name)
+);
+create index on old_name_refs (authority);
+alter table old_name_refs enable row level security;
+grant select on old_name_refs to web_reader;
+create policy web_reader_read on old_name_refs for select to web_reader using (true);
+-- 인용 표기의 첫 「」(또는 『』) 안 이름으로 관계를 찾는다. 별표는 이름 중간에 줄이 바뀌기도 해 줄바꿈도 지운다. 식은 pipeline/old_names.py의 NAME_EXPR과 같아야 한다
+create index concurrently relations_named_idx on relations (translate(split_part(translate(substr(dst_text, 2), '』', '」'), '」', 1), E' \n\r\t·ㆍ・', ''))
+  where type in ('인용', '특례') and left(dst_text, 1) in ('「', '『');

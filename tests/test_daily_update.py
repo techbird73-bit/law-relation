@@ -99,5 +99,16 @@ class BadBodyTest(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+class OldNameListTest(unittest.TestCase):
+    def test_failure_does_not_stop_update(self):
+        from collections import Counter
+        from unittest import mock
+        stats = Counter()
+        with mock.patch.object(du.lawapi, "env", side_effect=RuntimeError("연결 정보 없음")):
+            du.old_name_list("20261229", None, stats)
+        self.assertEqual(stats["옛 이름 목록 실패"], 1)
+        self.assertNotIn("옛 이름이 남은 조문", stats)
+
+
 if __name__ == "__main__":
     unittest.main()

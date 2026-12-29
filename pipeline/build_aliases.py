@@ -121,9 +121,8 @@ def renamed_from_history(cur, min_count: int = 2) -> dict[str, str]:
     return {k: (next(iter(v)), True) for k, v in seen.items() if len(v) == 1 and sum(v.values()) >= min_count}
 
 
-def renamed_from_db(cur) -> dict[str, str]:
-    """DB의 현행 법령 부칙(개칭 문장)과 기존 관계 이력으로 {옛 이름(norm): (현행 이름, 조문까지 이어도 되는가)}를 만든다
-    (매일 갱신·월간 재계산용). 부칙에서 얻은 것은 법령 단위로만, 관계 이력에서 얻은 것은 조문까지 잇는다."""
+def law_docs(cur) -> list[dict]:
+    """DB의 현행 법령 이름과 부칙을 build()가 받는 모양으로 읽는다."""
     docs = {i: {"law": {"법령명": name, "법령ID": sid, "약칭": short or ""}, "addenda": []}
             for i, name, sid, short in cur.execute("select id, name, source_id, short_name from laws where status = '현행' and source = 'law'")}
     for law_id, key, content in cur.execute(
@@ -131,7 +130,13 @@ def renamed_from_db(cur) -> dict[str, str]:
             "where l.status = '현행' and l.source = 'law' and a.is_addendum"):
         m = re.match(r"add:(\d{8})", key)
         docs[law_id]["addenda"].append({"내용": content, "공포일자": m.group(1) if m else ""})
-    good, _ = build(list(docs.values()))
+    return list(docs.values())
+
+
+def renamed_from_db(cur, docs: list[dict] | None = None) -> dict[str, str]:
+    """DB의 현행 법령 부칙(개칭 문장)과 기존 관계 이력으로 {옛 이름(norm): (현행 이름, 조문까지 이어도 되는가)}를 만든다
+    (매일 갱신·월간 재계산용). 부칙에서 얻은 것은 법령 단위로만, 관계 이력에서 얻은 것은 조문까지 잇는다."""
+    good, _ = build(law_docs(cur) if docs is None else docs)
     # 둘 다 있으면 이력 쪽(조문까지)을 따른다: 매일 갱신이 같은 번호로 옮겨 이미 맞게 이어 온 것이다
     return {**{norm(a["옛 이름"]): (a["현행 이름"], False) for a in good}, **renamed_from_history(cur)}
 
