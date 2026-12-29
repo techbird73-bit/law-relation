@@ -3,6 +3,7 @@
   "regions": ["icn1"],
   "crons": [
     { "path": "/api/cron/dispatch?w=update", "schedule": "0 21 * * *" },
+    { "path": "/api/cron/dispatch?w=update", "schedule": "0 1 * * *" },
     { "path": "/api/cron/dispatch?w=watch", "schedule": "47 0 * * *" }
   ]
 }
