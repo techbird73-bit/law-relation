@@ -116,6 +116,12 @@ export async function recentLaws(): Promise<RecentDay[]> {
   return groupRecent(rows);
 }
 
+/** 매일 갱신이 마지막으로 끝난 시각(운영 기록 run_log의 완료 줄) */
+export async function lastUpdated(): Promise<Date | null> {
+  const [r] = await q<{ at: Date | null }>("select max(finished_at) as at from run_log where job = 'daily_update' and status = '완료'");
+  return r?.at ?? null;
+}
+
 export async function searchPending(term: string, orgs: string[] | null = null): Promise<PendingLaw[]> {
   const w = wordPatterns(term);
   if (!w.length && !orgs) return [];

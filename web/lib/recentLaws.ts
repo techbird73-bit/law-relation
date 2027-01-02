@@ -28,3 +28,12 @@ export function groupRecent(rows: RecentRow[]): RecentDay[] {
     return { date, laws: all.filter((l) => l.change !== "타법개정"), byOther: all.filter((l) => l.change === "타법개정") };
   });
 }
+
+const kst = (d: Date) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+
+/** 첫 화면 '마지막 갱신' 문구. 공포가 없는 주말·공휴일에 갱신이 안 된 것으로 보이지 않게, 오늘 갱신했는데 오늘 공포분이 없으면 그렇다고 적는다 */
+export function updatedLabel(finished: Date | null, latestDay: string | undefined, now: Date): string {
+  if (!finished) return "";
+  const at = kst(finished), today = kst(now).slice(0, 10);
+  return `마지막 갱신 ${at}${at.startsWith(today) && latestDay !== today ? " · 오늘 공포된 법령 없음" : ""}`;
+}

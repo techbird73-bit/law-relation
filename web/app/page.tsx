@@ -1,9 +1,9 @@
 // 첫 화면: LawWeave 표어와 검색. 법령(체계)·행정규칙·자치법규를 이름으로 찾아 관계도로 들어간다
 import Link from "next/link";
 import { orgScope, orgTree, scopeLabel, CENTRAL_TYPES } from "@/lib/orgs";
-import type { RecentLaw } from "@/lib/recentLaws";
+import { updatedLabel, type RecentLaw } from "@/lib/recentLaws";
 import {
-  recentLaws, searchDocs, searchDocsPartial, searchPending, searchSystems, searchSystemsPartial,
+  lastUpdated, recentLaws, searchDocs, searchDocsPartial, searchPending, searchSystems, searchSystemsPartial,
   type DocHit, type DocResult, type SystemHit,
 } from "@/lib/search";
 import { isSort, SORTS } from "@/lib/searchSort";
@@ -89,7 +89,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const scope = orgs ? scopeLabel(g, a1, a2) : "";
   const active = !!(q || orgs);
   // 검색하지 않은 첫 화면에서만 최근 공포 법령을 보여 준다. 실패해도 첫 화면은 뜨게 한다
-  const recent = active ? [] : await recentLaws().catch((e) => { console.error("최근 법령 실패:", e); return []; });
+  const [recent, updated] = active ? [[], null] : await Promise.all([
+    recentLaws().catch((e) => { console.error("최근 법령 실패:", e); return []; }),
+    lastUpdated().catch((e) => { console.error("갱신 시각 실패:", e); return null; }),
+  ]);
   const tParam = one(sp.t);
   const asked = TABS.some(([k]) => k === tParam) ? (tParam as Tab) : null;
   const n = Math.max(PAGE, Math.floor(Number(one(sp.n)) / PAGE) * PAGE || PAGE);
@@ -232,6 +235,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
         {recent.length > 0 && (
           <section className="recent" aria-labelledby="recent-title">
             <h2 className="sec-title" id="recent-title">최근 공포된 법령 <span>법률·시행령·시행규칙 · 공포일 기준 최근 5일 · 이름을 누르면 관계도로 갑니다</span></h2>
+            {updated && <p className="recent-updated">{updatedLabel(updated, recent[0].date, new Date())}</p>}
             {recent.map((d) => (
               <div className="recent-day" key={d.date}>
                 <h3>{d.date} 공포 <span>{d.laws.length + d.byOther.length}건</span></h3>
